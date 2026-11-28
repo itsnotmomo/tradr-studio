@@ -17,7 +17,7 @@ import { copyText } from "@/components/publish";
 import { api, fetcher } from "@/lib/client/api";
 import { imageFiles, toJpeg, uploadBlob } from "@/lib/client/upload";
 import {
-  IG_MAX_LEAD_MS, endSlideOf, isReel, onPlatform, platformState, stateLabel, tabOf, xFailed, PLATFORM_STATE_LABEL,
+  IG_MAX_LEAD_MS, IG_MIN_LEAD_MS, endSlideOf, isReel, onPlatform, platformState, stateLabel, tabOf, xFailed, PLATFORM_STATE_LABEL,
   type BoardTab, type NewsDesk, type NewsDraft, type NewsSlide, type NewsSuggestion, type Platform, type PlatformState,
 } from "@/lib/news";
 import { relTime } from "@/lib/time";
@@ -51,12 +51,15 @@ export function useNews() {
   });
 }
 
-export function Board({ platform }: { platform: Platform }) {
-  return <Suspense><BoardView platform={platform} /></Suspense>;
+/** `reels`: the Reels screen (28 Nov 2026), the Instagram board limited to Reel drafts, same approve-and-post flow. */
+export function Board({ platform, reels = false }: { platform: Platform; reels?: boolean }) {
+  return <Suspense><BoardView platform={platform} reels={reels} /></Suspense>;
 }
 
-function BoardView({ platform }: { platform: Platform }) {
-  const P = PLATFORMS[platform];
+const REELS_VIEW = { name: "Reels", handle: "@tradr__app · Reels only", path: "/reels", icon: "reels" as const };
+
+function BoardView({ platform, reels }: { platform: Platform; reels: boolean }) {
+  const P = reels ? REELS_VIEW : PLATFORMS[platform];
   const { data, error, mutate } = useNews();
   const params = useSearchParams();
   const router = useRouter();
@@ -86,8 +89,8 @@ function BoardView({ platform }: { platform: Platform }) {
   };
 
   const now = data?.now ?? 0;
-  const rows = useMemo(() => (data?.drafts ?? []).filter((d) => onPlatform(d, platform)).map((d) => ({ d, s: platformState(d, platform, now) })), [data, platform, now]);
-  const pitches = (data?.suggestions ?? []).filter((s) => s.status === "pitch" && now - s.createdAt < PITCH_FRESH);
+  const rows = useMemo(() => (data?.drafts ?? []).filter((d) => onPlatform(d, platform) && (!reels || isReel(d))).map((d) => ({ d, s: platformState(d, platform, now) })), [data, platform, reels, now]);
+  const pitches = reels ? [] : (data?.suggestions ?? []).filter((s) => s.status === "pitch" && now - s.createdAt < PITCH_FRESH);
   const counts: Record<BoardTab, number> = {
     review: rows.filter((r) => r.s !== "rejected" && tabOf(r.s) === "review").length,
     scheduled: rows.filter((r) => tabOf(r.s) === "scheduled").length,
@@ -118,7 +121,7 @@ function BoardView({ platform }: { platform: Platform }) {
       </header>
 
       <nav className="media-tabs" aria-label={`${P.name} views`}>
-        {TABS.map(([t, label, short]) => (
+        {TABS.filter(([t]) => !reels || t !== "pitches").map(([t, label, short]) => (
           <button key={t} aria-pressed={!only && tab === t} onClick={() => setTab(t)} aria-label={label}>
             <i className="hidden sm:inline not-italic">{label}</i><i className="sm:hidden not-italic">{short}</i>{counts[t] > 0 && <span>{counts[t]}</span>}
           </button>
@@ -142,11 +145,11 @@ function BoardView({ platform }: { platform: Platform }) {
         ) : (
           <div className="flex flex-col gap-5">
             {list.length === 0 && <div className="media-empty">Nothing to review.</div>}
-            {list.map(({ d, s }) => <PostCard key={d.id} d={d} s={s} platform={platform} end={end?.url ?? null} now={now} act={act} remove={remove} />)}
+            {list.map(({ d, s }) => <PostCard key={d.id} d={d} s={s} platform={platform} reels={reels} end={end?.url ?? null} now={now} act={act} remove={remove} />)}
             {rejected.length > 0 && (
               <>
                 <button className="media-more" onClick={() => setShowRejected((x) => !x)}>Rejected · {rejected.length} {showRejected ? "▴" : "▾"}</button>
-                {showRejected && rejected.map(({ d, s }) => <PostCard key={d.id} d={d} s={s} platform={platform} end={end?.url ?? null} now={now} act={act} remove={remove} />)}
+                {showRejected && rejected.map(({ d, s }) => <PostCard key={d.id} d={d} s={s} platform={platform} reels={reels} end={end?.url ?? null} now={now} act={act} remove={remove} />)}
               </>
             )}
           </div>
@@ -156,10 +159,27 @@ function BoardView({ platform }: { platform: Platform }) {
   );
 }
 
+/** When an approved Reel goes out: its best time when that is far enough ahead, else the next 15:00 in Rome
+ *  (PLAN.md §6.5: 9:00 New York) at least IG_MIN_LEAD_MS + 5 minutes from now. */
+export function reelSlot(now: number, best?: NewsDraft["bestTime"]): number {
+  const lead = IG_MIN_LEAD_MS + 5 * 60e3;
+  if (best && best.at - now >= lead && best.at - now <= IG_MAX_LEAD_MS) return best.at;
+  const parts = (t: number) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(t).map((p) => [p.type, p.value]));
+  for (let k = 0; k < 3; k++) {
+    const p = parts(now + k * 864e5);
+    const guess = Date.UTC(+p.year, +p.month - 1, +p.day, 15, 0);
+    const q = parts(guess); // Rome's offset at that moment (summer/winter time)
+    const offset = Date.UTC(+q.year, +q.month - 1, +q.day, +q.hour, +q.minute) - guess;
+    const at = guess - offset;
+    if (at - now >= lead) return at;
+  }
+  return Math.ceil((now + 24 * 3600e3) / 300e3) * 300e3;
+}
+
 // ---------- One post on one platform ----------
 
-function PostCard({ d, s, platform, end, now, act, remove }: {
-  d: NewsDraft; s: PlatformState; platform: Platform; end: string | null; now: number; act: Act; remove: (d: NewsDraft) => void;
+function PostCard({ d, s, platform, reels = false, end, now, act, remove }: {
+  d: NewsDraft; s: PlatformState; platform: Platform; reels?: boolean; end: string | null; now: number; act: Act; remove: (d: NewsDraft) => void;
 }) {
   const [mode, setMode] = useState<"view" | "changes" | "post" | "edit">("view");
   const [note, setNote] = useState(d.changeNote || "");
@@ -183,6 +203,12 @@ function PostCard({ d, s, platform, end, now, act, remove }: {
 
   // The one obvious action for this state; everything else is quiet.
   const primary = (() => {
+    // Reels (Mohamed, 28 Nov 2026): approving a Reel schedules it and the poster posts it from @tradr__app by itself,
+    // at its best time if it has one, else the next 15:00 Rome slot. Same "post" action as the Post button.
+    if (s === "review" && reels) {
+      const at = reelSlot(now, d.bestTime);
+      return <button className="btn primary" disabled={!!busy} onClick={() => run("post", undefined, { igAt: at })}>{busy === "post" ? <Spinner /> : `Approve · posts ${WHEN_FMT.format(at)} Rome`}</button>;
+    }
     if (s === "review") return <button className="btn primary" disabled={!!busy} onClick={() => run("approve")}>{busy === "approve" ? <Spinner /> : "Approve"}</button>;
     if (s === "ready" || s === "failed") return <button className="btn primary" disabled={!!busy || busyPost} onClick={() => setMode("post")}>{s === "failed" ? "Try posting again" : "Post"}</button>;
     if (s === "changes") return <button className="btn primary" disabled={!!busy} onClick={() => setMode("changes")}>Edit the note</button>;

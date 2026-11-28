@@ -11,8 +11,10 @@ import { relTime } from "@/lib/time";
 import { AUTO_PUBLISH } from "@/lib/features";
 
 // Tradr Media (20 Nov 2026): one screen per platform, Instagram and X, each with To review / Scheduled / Posted / Pitches.
+// Reels (28 Nov 2026): the Instagram board showing only Reel drafts, first in the menu: most posts are Reels from now on.
 // Planner and Inspo are archived (Settings → Archived), their data untouched.
 const NAV: { href: string; label: string; icon: IconName }[] = [
+  { href: "/reels", label: "Reels", icon: "reels" },
   { href: "/instagram", label: "Instagram", icon: "instagram" },
   { href: "/x", label: "X", icon: "xlogo" },
   { href: "/style", label: "Style", icon: "style" },
