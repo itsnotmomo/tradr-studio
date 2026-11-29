@@ -54,6 +54,8 @@ export type NewsDraft = {
   look?: ReelLook;
   /** Reels planner (29 Nov 2026): the slot it's planned into; the poster releases it to Instagram's scheduler 2 h before. */
   plan?: ReelPlan | null;
+  /** Reels planner: put in a slot by a tap but NOT scheduled (not approved, not in reels:plan, the poster never sees it). */
+  placed?: { day: string; slot: 0 | 1 } | null;
 };
 
 export const isReel = (d: Pick<NewsDraft, "kind">) => d.kind === "reel";

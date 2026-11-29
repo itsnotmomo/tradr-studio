@@ -373,4 +373,23 @@ dialog.sheet::backdrop { background: rgba(20, 20, 18, .35); }
 .reels-sheet { position: fixed; inset: 0; z-index: 60; background: rgba(20, 20, 18, .45); overflow-y: auto; padding: 12px; }
 .reels-sheet-in { max-width: 1000px; margin: 0 auto; background: var(--bg); border-radius: 18px; padding: 12px; }
 .reels-only-desk { display: none; }
+/* Tap to place (29 Nov 2026): no drag. Picked / Placed / Scheduled. */
+.reel-card { position: relative; }
+.reel-hit { position: absolute; inset: 0; z-index: 1; width: 100%; border-radius: inherit; background: transparent; cursor: pointer; }
+.reel-acts { position: relative; z-index: 2; display: flex; gap: 14px; }
+.reel-card[data-picked] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.reel-pickedline { color: var(--accent); font-weight: 650; }
+.reels-picked { position: sticky; top: 8px; z-index: 40; display: flex; align-items: center; gap: 8px; margin-top: 12px; background: var(--panel); border: 1.5px solid var(--accent); border-radius: 14px; padding: 8px 10px; box-shadow: var(--shadow); }
+.reels-slotbtn-empty { width: 100%; min-height: 44px; border-radius: 9px; font-size: 12.5px; color: var(--faint, var(--muted)); }
+.reels-slot[data-ready] { border-color: var(--accent); border-style: solid; }
+.reels-slot[data-ready] .reels-slotbtn-empty { color: var(--accent); font-weight: 700; background: var(--soft); }
+.reels-slot[data-state="placed"] { border-style: dashed; border-color: #d39b2a; background: rgba(211, 155, 42, .08); }
+.reels-slot[data-state="scheduled"] { border-style: solid; border-color: #2f9e5b; background: rgba(47, 158, 91, .08); }
+.reels-slotbadge { position: absolute; top: 3px; right: 7px; font-size: 10.5px; font-weight: 750; text-transform: uppercase; letter-spacing: .04em; }
+.reels-slot[data-state="placed"] .reels-slotbadge { color: #b07d16; }
+.reels-slot[data-state="scheduled"] .reels-slotbadge { color: #2f9e5b; }
+.reels-menu { position: fixed; inset: 0; z-index: 60; background: rgba(20, 20, 18, .45); display: flex; align-items: flex-end; justify-content: center; padding: 10px; }
+.reels-menu-in { width: 100%; max-width: 420px; background: var(--bg); border-radius: 18px; padding: 12px; margin-bottom: env(safe-area-inset-bottom); }
+.reels-menu-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.reels-menu-acts .btn { min-height: 46px; justify-content: center; }
 @media (min-width: 1024px) { .reels-only-phone { display: none; } .reels-only-desk { display: inline; } }
