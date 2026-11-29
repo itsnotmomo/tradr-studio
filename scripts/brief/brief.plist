@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Monday brief (scripts/brief/brief.sh run): every Sunday 21:00 in the Mac's time zone (Europe/Rome).
+     Also at load (boot/login) and every 15 min: brief.sh drafts a missed Sunday once if it is still before Monday 08:00
+     Rome (Mac off or asleep, or one retry after a failed run), and otherwise exits quietly. It only makes a DRAFT in Resend.
+     Install:
+     cp scripts/brief/brief.plist ~/Library/LaunchAgents/me.tradr.monday-brief.plist
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/me.tradr.monday-brief.plist
+     Pause without unloading: scripts/brief/brief.sh pause (resume / status). -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>me.tradr.monday-brief</string>
+  <key>WorkingDirectory</key><string>/Users/mohamedharchi/Desktop/tradrig</string>
+  <key>ProgramArguments</key><array>
+    <!-- Started through node, which already has macOS's Desktop permission (as the scout and the poster): /bin/zsh
+         started by launchd can't read ~/Desktop. -->
+    <string>/Users/mohamedharchi/.nvm/versions/node/v20.19.5/bin/node</string><string>-e</string>
+    <string>process.exitCode = require("child_process").spawnSync("/bin/zsh", ["/Users/mohamedharchi/Desktop/tradrig/scripts/brief/brief.sh", "run"], { stdio: "inherit" }).status ?? 1</string>
+  </array>
+  <key>StartCalendarInterval</key>
+    <dict><key>Weekday</key><integer>0</integer><key>Hour</key><integer>21</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StartInterval</key><integer>900</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>/Users/mohamedharchi/Library/Logs/tradr-monday-brief/launchd.log</string>
+  <key>StandardErrorPath</key><string>/Users/mohamedharchi/Library/Logs/tradr-monday-brief/launchd.log</string>
+</dict></plist>
