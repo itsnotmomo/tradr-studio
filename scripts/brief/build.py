@@ -36,7 +36,7 @@ def check(c):
         assert c.get(k), 'content.json is missing ' + k
     assert len(c['hero']) == 3, 'hero needs 3 lines'
     assert 3 <= len(c['sections']) <= 6, 'between 3 and 6 sections'
-    banned = ('signal', 'guaranteed', 'guarantee', 'can\'t lose', 'risk-free', 'to the moon')
+    banned = ('signal', 'tradr cup', 'guaranteed', 'guarantee', 'can\'t lose', 'risk-free', 'to the moon')
     blob = json.dumps(c).lower()
     for b in banned:
         assert b not in blob, 'banned word in the brief: ' + b
