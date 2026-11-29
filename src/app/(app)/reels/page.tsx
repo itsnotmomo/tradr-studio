@@ -1,6 +1,6 @@
-import { Board } from "@/components/media/board";
+import { Reels } from "@/components/media/reels";
 
-// Reels (28 Nov 2026): Reel drafts only (To review / Scheduled / Posted), posted to Instagram by the same poster.
+// Reels (29 Nov 2026): apart from News. Drafts grouped by look, a week planner with 2 slots a day, Posted, Rejected.
 export default function ReelsPage() {
-  return <Board platform="ig" reels />;
+  return <Reels />;
 }

@@ -23,9 +23,10 @@ import {
 import { relTime } from "@/lib/time";
 
 const KEY = "/api/news";
-type Data = { drafts: NewsDraft[]; suggestions: NewsSuggestion[]; desk: NewsDesk & { rev: number }; now: number };
-type Act = (d: NewsDraft, action: string, note?: string, extra?: Record<string, unknown>) => Promise<boolean>;
+export type Data = { drafts: NewsDraft[]; suggestions: NewsSuggestion[]; desk: NewsDesk & { rev: number }; now: number };
+export type Act = (d: NewsDraft, action: string, note?: string, extra?: Record<string, unknown>) => Promise<boolean>;
 
+export { STATE_TONE };
 export const PLATFORMS: Record<Platform, { name: string; handle: string; path: string; icon: "instagram" | "xlogo" }> = {
   ig: { name: "Instagram", handle: "@tradr__app", path: "/instagram", icon: "instagram" },
   x: { name: "X", handle: "@tradr_app", path: "/x", icon: "xlogo" },
@@ -89,7 +90,8 @@ function BoardView({ platform, reels }: { platform: Platform; reels: boolean }) 
   };
 
   const now = data?.now ?? 0;
-  const rows = useMemo(() => (data?.drafts ?? []).filter((d) => onPlatform(d, platform) && (!reels || isReel(d))).map((d) => ({ d, s: platformState(d, platform, now) })), [data, platform, reels, now]);
+  // Reels live only on the Reels screen (29 Nov 2026): the Instagram and X boards are news only.
+  const rows = useMemo(() => (data?.drafts ?? []).filter((d) => onPlatform(d, platform) && (reels ? isReel(d) : !isReel(d))).map((d) => ({ d, s: platformState(d, platform, now) })), [data, platform, reels, now]);
   const pitches = reels ? [] : (data?.suggestions ?? []).filter((s) => s.status === "pitch" && now - s.createdAt < PITCH_FRESH);
   const counts: Record<BoardTab, number> = {
     review: rows.filter((r) => r.s !== "rejected" && tabOf(r.s) === "review").length,
@@ -178,7 +180,7 @@ export function reelSlot(now: number, best?: NewsDraft["bestTime"]): number {
 
 // ---------- One post on one platform ----------
 
-function PostCard({ d, s, platform, reels = false, end, now, act, remove }: {
+export function PostCard({ d, s, platform, reels = false, end, now, act, remove }: {
   d: NewsDraft; s: PlatformState; platform: Platform; reels?: boolean; end: string | null; now: number; act: Act; remove: (d: NewsDraft) => void;
 }) {
   const [mode, setMode] = useState<"view" | "changes" | "post" | "edit">("view");
@@ -236,6 +238,7 @@ function PostCard({ d, s, platform, reels = false, end, now, act, remove }: {
         <h2 className="media-title">{d.title}</h2>
 
         <Status d={d} s={s} platform={platform} now={now} />
+        {reel && d.slides[0]?.kind === "video" && <DownloadVideo d={d} />}
         {platform === "ig" && xFail && <div className="media-line danger"><b>X failed:</b> the tweet didn&apos;t go out, so this post is on Instagram only for now (the X board has it under To review). {d.post?.error}</div>}
 
         {mode === "post" ? (
@@ -302,6 +305,34 @@ function PostCard({ d, s, platform, reels = false, end, now, act, remove }: {
         </details>
       </div>
     </article>
+  );
+}
+
+/** "Download video" (29 Nov 2026): the reel's mp4 as a download. Vercel Blob serves `?download=1` with
+ *  Content-Disposition: attachment, which iPhone Safari saves through its download manager (Files); "Save to Photos" uses
+ *  the share sheet where the phone supports sharing files. */
+export function DownloadVideo({ d, compact = false }: { d: NewsDraft; compact?: boolean }) {
+  const url = d.slides[0]?.url;
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  if (!url) return null;
+  const name = `${(d.title || "reel").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 60) || "reel"}.mp4`;
+  const share = async () => {
+    setBusy(true);
+    try {
+      const blob = await (await fetch(url)).blob();
+      const file = new File([blob], name, { type: "video/mp4" });
+      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+      else window.location.href = `${url}?download=1`;
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") toast("Couldn't open the share sheet. Use Download instead.", { tone: "error" });
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className={`flex flex-wrap gap-2 ${compact ? "" : "py-1"}`} onPointerDown={(e) => e.stopPropagation()}>
+      <a className="btn sm" href={`${url}?download=1`} download={name}><Icon name="ext" size={14} /> Download video</a>
+      <button className="btn sm ghost" disabled={busy} onClick={share}>{busy ? <Spinner /> : "Save to Photos / Share"}</button>
+    </div>
   );
 }
 

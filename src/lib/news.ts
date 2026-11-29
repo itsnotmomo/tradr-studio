@@ -1,3 +1,5 @@
+import type { ReelLook, ReelPlan } from "./reels";
+
 // News desk: drafts made locally by the "make news posts" run, reviewed and posted by hand from Tradr Media.
 
 export type NewsStatus = "draft" | "changes" | "approved" | "rejected" | "posted";
@@ -48,6 +50,10 @@ export type NewsDraft = {
   kind?: "reel";
   /** Instagram only (24 Nov 2026): the X part is off, so this draft never goes to X and isn't on the X board. */
   xOff?: boolean;
+  /** Reels (29 Nov 2026): which look made it (the Reels screen groups drafts by it). */
+  look?: ReelLook;
+  /** Reels planner (29 Nov 2026): the slot it's planned into; the poster releases it to Instagram's scheduler 2 h before. */
+  plan?: ReelPlan | null;
 };
 
 export const isReel = (d: Pick<NewsDraft, "kind">) => d.kind === "reel";
@@ -161,6 +167,8 @@ export type NewsDesk = {
   tasteSeenAt?: number | null;
   /** The last weekly "what I learned" push. */
   weeklyAt?: number | null;
+  /** Reels planner: the two daily slot times (Rome, "HH:MM"). Unset = 15:00 and 21:00. */
+  reelSlots?: string[];
 };
 
 export const NEWS_DESK_DEFAULTS: NewsDesk = {

@@ -22,7 +22,8 @@ import os from "node:os";
 import path from "node:path";
 import { chromium, type BrowserContext, type Locator, type Page, type Response } from "playwright-core";
 import { noteSara } from "./office-note";
-import { getNews, getNewsDesk, listNews, mutateNews, queuedNewsIds, syncQueuedNews } from "../../src/lib/server/store";
+import { getNews, getNewsDesk, listNews, mutateNews, plannedReelIds, queuedNewsIds, syncQueuedNews } from "../../src/lib/server/store";
+import { RELEASE_LEAD_MS } from "../../src/lib/reels";
 import { sendNtfy } from "../../src/lib/server/notify";
 import { endSlideOf, isReel, type NewsDraft } from "../../src/lib/news";
 
@@ -510,6 +511,32 @@ async function queued() {
   return all.filter((d) => d.post?.state === "queued").sort((a, b) => a.post!.requestedAt - b.post!.requestedAt);
 }
 
+/** Reels planner (29 Nov 2026): a reel planned into a slot is handed to the normal post flow RELEASE_LEAD_MS before its
+ *  slot (Instagram's scheduler, at the slot time). Until then it can be moved freely on the planner. Reads only the
+ *  small "reels:plan" set. A slot missed while the poster was off sends the reel back to Drafts (never posted late). */
+async function releasePlanned(dry = false) {
+  const now = Date.now();
+  const ids = await plannedReelIds(now + RELEASE_LEAD_MS);
+  const out: string[] = [];
+  for (const id of ids) {
+    if (dry) { out.push(id); continue; }
+    await mutateNews(id, (d) => {
+      if (!d.plan || d.post || d.status === "rejected") return;
+      const t = Date.now();
+      if (d.plan.at - t < IG_MIN_MS + 5 * 60e3) {
+        d.history.push({ at: t, what: `Missed its slot (${d.plan.day} slot ${d.plan.slot + 1}): the poster wasn't running in time. Back to drafts.` });
+        d.plan = null; d.status = "draft";
+        return;
+      }
+      d.post = { state: "queued", requestedAt: t, igAt: d.plan.at, igScheduledAt: null, tweetUrl: null, error: null, updatedAt: t };
+      d.status = "approved"; d.approvedAt ??= t;
+      d.history.push({ at: t, what: `Released from the planner (${d.plan.day} slot ${d.plan.slot + 1})` });
+    }).then(() => out.push(id), (e) => log(id, "release failed:", (e as Error).message));
+  }
+  if (out.length && !dry) log(`poster: released ${out.length} planned reel${out.length === 1 ? "" : "s"} (${out.join(", ")})`);
+  return out;
+}
+
 /** Upstash bandwidth (25 Nov 2026): every 30 s the poster reads only the small "news:queued" marker. It reads every
  *  draft at start-up, when the marker says something is queued, and as a safety net every 30 minutes. */
 const FULL_READ_EVERY = 30 * 60e3;
@@ -593,6 +620,14 @@ async function main() {
     process.exitCode = 1;
     return;
   }
+  if (cmd === "plandry") {
+    // Planner test (29 Nov 2026): which planned reels the poster would release now, and each one's slot. Writes nothing.
+    const ids = await releasePlanned(true);
+    const lead = process.argv[3] ? Number(process.argv[3]) : RELEASE_LEAD_MS;
+    const all = await plannedReelIds(Date.now() + lead);
+    for (const id of all) { const d = await getNews(id); console.log(JSON.stringify({ id, title: d?.title, plan: d?.plan, post: d?.post ?? null, releaseNow: ids.includes(id) })); }
+    return;
+  }
   if (cmd === "once") {
     if (!arg) throw new Error("usage: poster.ts once <draftId>");
     const ctx = await browser();
@@ -604,6 +639,7 @@ async function main() {
     let lastFull = 0;
     for (;;) {
       try {
+        await releasePlanned().catch((e) => log("planner release error:", (e as Error).message));
         const full = Date.now() - lastFull >= FULL_READ_EVERY || (await queuedNewsIds()).length > 0;
         const q = full ? await queued() : [];
         if (full) lastFull = Date.now();
@@ -617,7 +653,7 @@ async function main() {
       await sleep(30_000);
     }
   }
-  console.log("commands: login | check | once <draftId> | dry <draftId> [igAt] | xdry <draftId> | xcheck | run");
+  console.log("commands: login | check | once <draftId> | dry <draftId> [igAt] | xdry <draftId> | xcheck | plandry [leadMs] | run");
 }
 
 main().then(() => { if (process.argv[2] !== "run") process.exit(process.exitCode ?? 0); }, (e) => { console.error(e); process.exit(1); });

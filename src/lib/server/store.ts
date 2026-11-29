@@ -37,12 +37,15 @@ return 1`;
 
 // News drafts whose post is waiting for the Mac's poster (25 Nov 2026, Upstash bandwidth): a small set kept in the same
 // Lua write as the draft itself, so it is always current. The poster checks it every 30 s instead of reading every draft.
+// Reels planner (29 Nov 2026): planned reels not yet released to the poster sit in a small sorted set (id → slot time),
+// written in the same Lua call, so the poster reads only the ones due soon instead of every draft.
 const NEWS_CAS = `
 local cur = redis.call('HGET', KEYS[2], ARGV[1])
 if (cur or '0') ~= ARGV[2] then return -1 end
 redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
 local nr = redis.call('HINCRBY', KEYS[2], ARGV[1], 1)
 if ARGV[4] == '1' then redis.call('SADD', KEYS[3], ARGV[1]) else redis.call('SREM', KEYS[3], ARGV[1]) end
+if ARGV[5] ~= '' then redis.call('ZADD', KEYS[4], ARGV[5], ARGV[1]) else redis.call('ZREM', KEYS[4], ARGV[1]) end
 return nr`;
 
 /** Sets the marker for one draft to what a full read saw, only if the draft hasn't changed since (same rev). */
@@ -53,7 +56,7 @@ if ARGV[3] == '1' then redis.call('SADD', KEYS[2], ARGV[1]) else redis.call('SRE
 return 1`;
 
 type Coll = "posts" | "inspo" | "plans" | "kv" | "news" | "newsq";
-const K = { due: "due", inflight: "inflight", newsQueued: "news:queued" };
+const K = { due: "due", inflight: "inflight", newsQueued: "news:queued", reelsPlan: "reels:plan" };
 
 export class ConflictError extends Error {}
 export class NotFoundError extends Error {}
@@ -99,8 +102,10 @@ async function cas(coll: Coll, id: string, expectedRev: number, doc: { rev?: num
   const { rev: _rev, ...body } = doc;
   void _rev;
   if (coll === "news") {
-    const queued = (body as Partial<NewsDraft>).post?.state === "queued" ? "1" : "0";
-    const r = await redis().eval(NEWS_CAS, [coll, coll + ":rev", K.newsQueued], [id, String(expectedRev), JSON.stringify(body), queued]);
+    const nd = body as Partial<NewsDraft>;
+    const queued = nd.post?.state === "queued" ? "1" : "0";
+    const planned = nd.plan && !nd.post && nd.status !== "rejected" ? String(nd.plan.at) : "";
+    const r = await redis().eval(NEWS_CAS, [coll, coll + ":rev", K.newsQueued, K.reelsPlan], [id, String(expectedRev), JSON.stringify(body), queued, planned]);
     if (Number(r) === -1) throw new ConflictError(`${coll}/${id} changed`);
     return Number(r);
   }
@@ -263,7 +268,13 @@ export const mutateNews = (id: string, fn: (d: NewsDraft) => NewsDraft | void) =
 export async function deleteNews(id: string) {
   await redis().eval(DEL, ["news", "news:rev", K.due, K.inflight], [id]);
   await redis().srem(K.newsQueued, id);
+  await redis().zrem(K.reelsPlan, id);
 }
+
+/** Planned reels whose slot is before `until` (ms): a few bytes, read by the poster every 30 s. */
+export const plannedReelIds = async (until: number) => ((await redis().zrange(K.reelsPlan, 0, until, { byScore: true })) as string[]).map(String);
+/** Every planned (not yet released) reel id: read only when the slot times change. */
+export const allPlannedReelIds = async () => ((await redis().zrange(K.reelsPlan, 0, -1)) as string[]).map(String);
 
 /** The ids of drafts waiting for the poster: a few bytes, instead of every draft. */
 export const queuedNewsIds = async () => ((await redis().smembers(K.newsQueued)) as string[]).map(String);

@@ -1,15 +1,29 @@
 import { body, route } from "@/lib/server/api";
 import { IG_MAX_LEAD_MS, IG_MIN_LEAD_MS } from "@/lib/news";
-import { deleteNews, getNews, mutateNews, UserError } from "@/lib/server/store";
+import { deleteNews, getNews, getNewsDesk, mutateNews, plannedReelIds, UserError } from "@/lib/server/store";
+import { isLook, PLAN_MIN_LEAD_MS, slotAt, slotTimes } from "@/lib/reels";
+import { isValidYmd } from "@/lib/time";
 
 type Ctx = { params: Promise<{ id: string }> };
-type Action = "approve" | "reject" | "changes" | "posted" | "unpost" | "reopen" | "post" | "post-cancel" | "edit" | "swapSlide";
+type Action = "approve" | "reject" | "changes" | "posted" | "unpost" | "reopen" | "post" | "post-cancel" | "edit" | "swapSlide" | "plan" | "unplan" | "look";
 
 // Review actions. Changes are made by the next "make news posts" run, which reads changeNote.
 export const POST = route<Ctx>(async (req, { params }) => {
   const { id } = await params;
-  const b = await body<{ action: Action; note?: string; igAt?: number; field?: "caption" | "x"; value?: string; index?: number; url?: string; w?: number; h?: number }>(req);
+  const b = await body<{ action: Action; note?: string; igAt?: number; field?: "caption" | "x"; value?: string; index?: number; url?: string; w?: number; h?: number; day?: string; slot?: number; look?: string }>(req);
   const note = String(b.note || "").trim().slice(0, 2000);
+  // Reels planner: where the slot is, and whether another planned reel already has it (read before the write).
+  let planAt = 0;
+  if (b.action === "plan") {
+    if (!isValidYmd(b.day) || (b.slot !== 0 && b.slot !== 1)) throw new UserError("Unknown slot");
+    planAt = slotAt(b.day, b.slot, slotTimes((await getNewsDesk()).reelSlots));
+    if (planAt - Date.now() < PLAN_MIN_LEAD_MS) throw new UserError("That slot is too soon (Instagram needs about 35 minutes). Pick a later one.");
+    const taken = (await plannedReelIds(planAt)).filter((x) => x !== id);
+    for (const other of taken) {
+      const o = await getNews(other);
+      if (o?.plan && o.plan.at === planAt) throw new UserError("That slot already has a reel. Move it first.");
+    }
+  }
   return mutateNews(id, (d) => {
     const now = Date.now();
     switch (b.action) {
@@ -17,6 +31,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
         d.status = "approved"; d.approvedAt = now; d.history.push({ at: now, what: "Approved" });
         break;
       case "reject":
+        d.plan = null;
         d.status = "rejected"; d.history.push({ at: now, what: note ? `Rejected: ${note}` : "Rejected" });
         break;
       case "changes":
@@ -53,6 +68,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
           if (igAt - now > IG_MAX_LEAD_MS) throw new UserError("Instagram schedules at most 29 days ahead. Pick an earlier time.");
         } else igAt = Math.ceil((now + 24 * 3600e3) / 300e3) * 300e3;
         d.post = { state: "queued", requestedAt: now, igAt, igScheduledAt: keep?.igScheduledAt ?? null, tweetUrl, error: null, updatedAt: now };
+        if (d.plan && d.plan.at !== igAt) d.plan = null;
         if (d.status !== "approved") { d.status = "approved"; d.approvedAt = now; }
         d.history.push({ at: now, what: keep ? "Post retried" : again ? "Post pressed again (Instagram rescheduled)" : "Post pressed" });
         break;
@@ -87,6 +103,28 @@ export const POST = route<Ctx>(async (req, { params }) => {
         d.history.push({ at: now, what: `Swapped slide ${i + 1} by hand` });
         break;
       }
+      case "plan": {
+        // Dropped into a planner slot: approved, kept on the draft until the poster releases it 2 h before the slot.
+        if (d.kind !== "reel") throw new UserError("Only reels go in the planner.");
+        if (d.status === "rejected") throw new UserError("Restore it first.");
+        if (d.post) throw new UserError("It's already with Instagram. It can't be moved here.");
+        const from = d.plan ? `${d.plan.day} slot ${d.plan.slot + 1}` : null;
+        d.plan = { day: b.day!, slot: b.slot as 0 | 1, at: planAt };
+        if (d.status !== "approved") { d.status = "approved"; d.approvedAt = now; }
+        d.history.push({ at: now, what: from ? `Moved in the planner (${from} → ${b.day} slot ${(b.slot as number) + 1})` : `Planned for ${b.day} slot ${(b.slot as number) + 1}` });
+        break;
+      }
+      case "unplan":
+        if (d.post) throw new UserError("It's already with Instagram. It can't be unscheduled here.");
+        if (!d.plan) break;
+        d.plan = null;
+        if (d.status === "approved") d.status = "draft";
+        d.history.push({ at: now, what: "Back to drafts (unplanned)" });
+        break;
+      case "look":
+        if (!isLook(b.look)) throw new UserError("Unknown look");
+        d.look = b.look;
+        break;
       case "post-cancel":
         if (d.post?.state !== "queued") throw new UserError("It's already being posted.");
         d.post = null; d.history.push({ at: now, what: "Post cancelled" });
