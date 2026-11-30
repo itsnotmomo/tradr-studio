@@ -1,4 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<rect width="512" height="512" fill="#FFFFFF"/>
-<g transform="translate(128 113) scale(0.9846)"><path fill="#E02424" d="M4 0H260L242 52H153L135 243L67 290L91 52H0Z"/></g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><radialGradient id="bg" cx=".3" cy=".2" r="1.1"><stop offset="0" stop-color="#4d9bff"/><stop offset=".55" stop-color="#1f6feb"/><stop offset="1" stop-color="#1550c4"/></radialGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".98"/><stop offset=".5" stop-color="#f4f8ff" stop-opacity=".88"/><stop offset="1" stop-color="#ffffff" stop-opacity=".55"/></linearGradient>
+<linearGradient id="hi" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset=".5" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#fff" stop-opacity=".7"/></linearGradient>
+<linearGradient id="inner" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#1550c4" stop-opacity=".28"/><stop offset=".5" stop-color="#1550c4" stop-opacity="0"/></linearGradient>
+<clipPath id="tc"><path transform="translate(261.0 267.0) scale(2.0690)" d="M4 0H260L242 52H153L135 243L67 290L91 52H0Z"/></clipPath>
+<filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="28" stdDeviation="32" flood-color="#0b2a66" flood-opacity=".45"/></filter>
+</defs><rect width="1024" height="1024" fill="url(#bg)"/>
+<g filter="url(#sh)"><path transform="translate(261.0 267.0) scale(2.0690)" fill="url(#glass)" d="M4 0H260L242 52H153L135 243L67 290L91 52H0Z"/></g>
+<g clip-path="url(#tc)"><rect x="0" y="0" width="1024" height="1024" fill="url(#inner)"/><rect x="0" y="267" width="1024" height="200" fill="url(#hi)" opacity="1"/></g>
+<path transform="translate(261.0 267.0) scale(2.0690)" d="M4 0H260L242 52H153L135 243L67 290L91 52H0Z" fill="none" stroke="url(#rim)" stroke-width="1.64"/></svg>
