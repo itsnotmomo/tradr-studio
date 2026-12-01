@@ -137,6 +137,7 @@ async function fileFor(d: NewsDraft) {
   if (!f) {
     const blob = await (await fetch(url)).blob();
     f = new File([blob], fileName(d), { type: "video/mp4" });
+    if (fileCache.size >= 6) fileCache.delete(fileCache.keys().next().value!);
     fileCache.set(url, f);
   }
   return f;
@@ -168,12 +169,22 @@ function useDownload() {
       } finally { setBusy(false); }
       return;
     }
-    items.forEach((d, i) => setTimeout(() => anchorDownload(`${videoOf(d)}?download=1`, fileName(d)), i * 450));
-    if (items.length > 1) {
-      const url = URL.createObjectURL(new Blob([captionsText(items)], { type: "text/plain" }));
-      setTimeout(() => { anchorDownload(url, "captions.txt"); URL.revokeObjectURL(url); }, items.length * 450);
-    }
+    // Desktop: fetched first so each file is saved under the reel's name (the storage name is a code).
+    setBusy(true);
     toast(items.length === 1 ? "Downloading the video." : `Downloading ${items.length} videos and captions.txt.`, { ms: 2500 });
+    try {
+      for (const d of items) {
+        try {
+          const url = URL.createObjectURL(await fileFor(d));
+          anchorDownload(url, fileName(d));
+          setTimeout(() => URL.revokeObjectURL(url), 60e3);
+        } catch { anchorDownload(`${videoOf(d)}?download=1`, fileName(d)); }
+      }
+      if (items.length > 1) {
+        const url = URL.createObjectURL(new Blob([captionsText(items)], { type: "text/plain" }));
+        anchorDownload(url, "captions.txt"); setTimeout(() => URL.revokeObjectURL(url), 60e3);
+      }
+    } finally { setBusy(false); }
   };
   return { run, busy };
 }
