@@ -1,28 +1,40 @@
 import { body, route } from "@/lib/server/api";
 import { IG_MAX_LEAD_MS, IG_MIN_LEAD_MS } from "@/lib/news";
 import { deleteNews, getNews, getNewsDesk, mutateNews, plannedReelIds, UserError } from "@/lib/server/store";
-import { isLook, PLAN_MIN_LEAD_MS, slotAt, slotTimes } from "@/lib/reels";
-import { isValidYmd } from "@/lib/time";
+import { isLook, PLAN_MIN_LEAD_MS, romeAt, slotAt, slotTimes } from "@/lib/reels";
+import { isValidHm, isValidYmd } from "@/lib/time";
 
 type Ctx = { params: Promise<{ id: string }> };
-type Action = "approve" | "reject" | "changes" | "posted" | "unpost" | "reopen" | "post" | "post-cancel" | "edit" | "swapSlide" | "plan" | "unplan" | "place" | "unplace" | "look";
+type Action = "approve" | "reject" | "changes" | "posted" | "unpost" | "reopen" | "post" | "post-cancel" | "edit" | "swapSlide" | "plan" | "unplan" | "place" | "unplace" | "look"
+  // Tradr Media v2 (1 Dec 2026, #377): the reels gallery.
+  | "keep" | "unkeep" | "unschedule" | "trash" | "restore" | "markPosted";
 
 // Review actions. Changes are made by the next "make news posts" run, which reads changeNote.
 export const POST = route<Ctx>(async (req, { params }) => {
   const { id } = await params;
-  const b = await body<{ action: Action; note?: string; igAt?: number; field?: "caption" | "x"; value?: string; index?: number; url?: string; w?: number; h?: number; day?: string; slot?: number; look?: string; keep?: boolean }>(req);
+  const b = await body<{ action: Action; note?: string; igAt?: number; field?: "caption" | "x"; value?: string; index?: number; url?: string; w?: number; h?: number; day?: string; slot?: number; time?: string; look?: string; keep?: boolean }>(req);
   const note = String(b.note || "").trim().slice(0, 2000);
   // Reels planner: where the slot is, and whether another planned reel already has it (read before the write).
   let planAt = 0;
   if (b.action === "place" && (!isValidYmd(b.day) || (b.slot !== 0 && b.slot !== 1))) throw new UserError("Unknown slot");
+  let planSlot: 0 | 1 = 0;
   if (b.action === "plan") {
-    if (!isValidYmd(b.day) || (b.slot !== 0 && b.slot !== 1)) throw new UserError("Unknown slot");
-    planAt = slotAt(b.day, b.slot, slotTimes((await getNewsDesk()).reelSlots));
+    const slots = slotTimes((await getNewsDesk()).reelSlots);
+    if (b.time != null) {
+      // v2: any day and time (Rome). Kept on the plan, so changing the default times never moves it.
+      if (!isValidYmd(b.day) || !isValidHm(b.time)) throw new UserError("Pick a day and a time.");
+      planAt = romeAt(b.day, b.time);
+      planSlot = b.time === slots[0] ? 0 : b.time === slots[1] ? 1 : b.time < slots[1] ? 0 : 1;
+    } else {
+      if (!isValidYmd(b.day) || (b.slot !== 0 && b.slot !== 1)) throw new UserError("Unknown slot");
+      planAt = slotAt(b.day, b.slot, slots);
+      planSlot = b.slot;
+    }
     if (planAt - Date.now() < PLAN_MIN_LEAD_MS) throw new UserError("That slot is too soon (Instagram needs about 35 minutes). Pick a later one.");
     const taken = (await plannedReelIds(planAt)).filter((x) => x !== id);
     for (const other of taken) {
       const o = await getNews(other);
-      if (o?.plan && o.plan.at === planAt) throw new UserError("That slot already has a reel. Move it first.");
+      if (o?.plan && o.plan.at === planAt && !o.trashedAt) throw new UserError("That time already has a reel. Pick another time.");
     }
   }
   return mutateNews(id, (d) => {
@@ -107,13 +119,14 @@ export const POST = route<Ctx>(async (req, { params }) => {
       case "plan": {
         // Dropped into a planner slot: approved, kept on the draft until the poster releases it 2 h before the slot.
         if (d.kind !== "reel") throw new UserError("Only reels go in the planner.");
-        if (d.status === "rejected") throw new UserError("Restore it first.");
+        if (d.status === "rejected" || d.trashedAt) throw new UserError("Restore it first.");
         if (d.post) throw new UserError("It's already with Instagram. It can't be moved here.");
-        const from = d.plan ? `${d.plan.day} slot ${d.plan.slot + 1}` : null;
-        d.plan = { day: b.day!, slot: b.slot as 0 | 1, at: planAt };
+        const from = d.plan ? `${d.plan.day} ${d.plan.time ?? `slot ${d.plan.slot + 1}`}` : null;
+        const to = b.time ? `${b.day} ${b.time} Rome` : `${b.day} slot ${planSlot + 1}`;
+        d.plan = b.time ? { day: b.day!, slot: planSlot, at: planAt, time: b.time } : { day: b.day!, slot: planSlot, at: planAt };
         d.placed = null;
         if (d.status !== "approved") { d.status = "approved"; d.approvedAt = now; }
-        d.history.push({ at: now, what: from ? `Moved in the planner (${from} → ${b.day} slot ${(b.slot as number) + 1})` : `Planned for ${b.day} slot ${(b.slot as number) + 1}` });
+        d.history.push({ at: now, what: from ? `Moved in the planner (${from} → ${to})` : `Planned for ${to}` });
         break;
       }
       case "unplan":
@@ -145,6 +158,46 @@ export const POST = route<Ctx>(async (req, { params }) => {
         if (!isLook(b.look)) throw new UserError("Unknown look");
         d.look = b.look;
         break;
+      case "keep":
+        if (d.trashedAt) throw new UserError("Restore it first.");
+        if (d.status === "rejected") { d.status = "draft"; }
+        d.keptAt = now; d.history.push({ at: now, what: "Kept" });
+        break;
+      case "unkeep":
+        // Back to To review. Only for a reel that isn't scheduled or posted.
+        if (d.plan || d.post || d.status === "posted") throw new UserError("Unschedule it first.");
+        d.keptAt = null; d.placed = null;
+        if (d.status === "approved") d.status = "draft";
+        d.history.push({ at: now, what: "Back to review" });
+        break;
+      case "unschedule":
+        // v2: off the schedule, stays Kept (approved). The poster only ever sees `plan`, which this clears.
+        if (d.post) throw new UserError("It's already with Instagram. Remove it from Instagram's scheduled content instead.");
+        if (!d.plan && !d.placed) break;
+        d.history.push({ at: now, what: `Unscheduled (was ${d.plan ? `${d.plan.day} ${d.plan.time ?? `slot ${d.plan.slot + 1}`}` : "placed"}); kept` });
+        d.plan = null; d.placed = null; d.keptAt ??= now;
+        break;
+      case "trash": {
+        // v2: Delete = to the Trash, never gone. A reel on Instagram's schedule must be removed there first.
+        if (d.post && (d.post.state === "queued" || d.post.state === "running")) throw new UserError("It's being handed to Instagram right now. Try again in a minute.");
+        if (d.post?.igScheduledAt && d.post.igAt > now) throw new UserError("It's on Instagram's schedule. Delete it in Instagram (Scheduled content) first.");
+        if (d.trashedAt) break;
+        const was = d.plan ? ` (was scheduled ${d.plan.day} ${d.plan.time ?? `slot ${d.plan.slot + 1}`})` : "";
+        d.plan = null; d.placed = null; d.trashedAt = now;
+        d.history.push({ at: now, what: `Moved to Trash${was}` });
+        break;
+      }
+      case "restore":
+        if (d.trashedAt) { d.trashedAt = null; d.history.push({ at: now, what: "Restored from Trash" }); }
+        else if (d.status === "rejected") { d.status = "draft"; d.keptAt = null; d.changeNote = ""; d.history.push({ at: now, what: "Restored (back to review)" }); }
+        break;
+      case "markPosted":
+        // v2: he posted it himself on Instagram.
+        if (d.post && d.post.state !== "failed" && d.post.state !== "done") throw new UserError("It's on its way to Instagram already.");
+        if (d.trashedAt) throw new UserError("Restore it first.");
+        d.plan = null; d.placed = null;
+        d.status = "posted"; d.postedAt = now; d.history.push({ at: now, what: "Marked posted (posted by hand)" });
+        break;
       case "post-cancel":
         if (d.post?.state !== "queued") throw new UserError("It's already being posted.");
         d.post = null; d.history.push({ at: now, what: "Post cancelled" });
@@ -158,7 +211,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
 export const DELETE = route<Ctx>(async (_req, { params }) => {
   const { id } = await params;
   const d = await getNews(id);
-  if (d && d.status !== "rejected") throw new UserError("Only rejected drafts can be deleted.");
+  if (d && d.status !== "rejected" && !d.trashedAt) throw new UserError("Only drafts in the Trash or rejected can be deleted.");
   await deleteNews(id);
   return { ok: true };
 });

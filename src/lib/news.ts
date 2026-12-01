@@ -56,6 +56,10 @@ export type NewsDraft = {
   plan?: ReelPlan | null;
   /** Reels planner: put in a slot by a tap but NOT scheduled (not approved, not in reels:plan, the poster never sees it). */
   placed?: { day: string; slot: 0 | 1 } | null;
+  /** Tradr Media v2 (1 Dec 2026, #377): Mohamed kept this reel ("Keep"); status is left as it was. */
+  keptAt?: number | null;
+  /** Tradr Media v2: in the Trash (hidden everywhere else, Restore brings it back; only "Delete forever" removes it). */
+  trashedAt?: number | null;
 };
 
 export const isReel = (d: Pick<NewsDraft, "kind">) => d.kind === "reel";

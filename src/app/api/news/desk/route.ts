@@ -21,7 +21,7 @@ export const POST = route(async (req) => {
     const desk = await mutateNewsDesk((d) => { d.reelSlots = times; });
     for (const id of await allPlannedReelIds()) {
       const cur = await getNews(id);
-      if (!cur?.plan || cur.post) continue;
+      if (!cur?.plan || cur.post || cur.plan.time) continue; // v2: a reel given its own time keeps it
       await mutateNews(id, (d) => { if (d.plan && !d.post) d.plan.at = slotAt(d.plan.day, d.plan.slot, slotTimes(times)); });
     }
     return desk;
