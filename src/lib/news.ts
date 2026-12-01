@@ -60,6 +60,27 @@ export type NewsDraft = {
   keptAt?: number | null;
   /** Tradr Media v2: in the Trash (hidden everywhere else, Restore brings it back; only "Delete forever" removes it). */
   trashedAt?: number | null;
+  /** Three pages (1 Dec 2026, #380): where this reel is scheduled or posted on the pages OTHER than @tradr__app. The
+   *  top-level `plan` / `post` / `status` stay @tradr__app's own, so nothing that existed had to move. Keyed by page id.
+   *  A key is never deleted (a placement that is off the schedule just has no plan), so the store can always find it. */
+  pages?: Record<string, PagePlacement>;
+};
+
+/** One reel on one page other than @tradr__app. `post` is the same hand-over record the poster keeps for @tradr__app
+ *  (Instagram only: no tweet). `postedAt` = marked posted by hand. */
+export type PagePlacement = { plan?: ReelPlan | null; post?: NewsPost | null; postedAt?: number | null };
+
+/** An Instagram page Tradr Media posts to (Settings → Pages). `id` never changes; the rest can be renamed. */
+export type ReelPage = {
+  id: string;
+  name: string;
+  /** Instagram handle without "@". Empty until filled in. */
+  handle: string;
+  color: string;
+  /** The page's two default times (Rome). @tradr__app's are `desk.reelSlots`. */
+  times: [string, string];
+  /** Set by the poster when this page's own Chrome profile is signed in as `handle` (`poster.ts check <id>`). */
+  ready?: { at: number; handle: string } | null;
 };
 
 export const isReel = (d: Pick<NewsDraft, "kind">) => d.kind === "reel";
@@ -175,6 +196,8 @@ export type NewsDesk = {
   weeklyAt?: number | null;
   /** Reels planner: the two daily slot times (Rome, "HH:MM"). Unset = 15:00 and 21:00. */
   reelSlots?: string[];
+  /** Three pages (1 Dec 2026, #380). Unset = the three defaults (src/lib/pages.ts). */
+  pages?: ReelPage[];
 };
 
 export const NEWS_DESK_DEFAULTS: NewsDesk = {

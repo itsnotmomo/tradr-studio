@@ -2,7 +2,8 @@
 // A reel dropped into a slot is approved and keeps its slot on the draft (`plan`); the Mac's poster releases it to the
 // normal post flow (Instagram's scheduler) RELEASE_LEAD_MS before the slot, so until then it can be moved freely.
 import { addDays, parseYmd, utcToZoned, weekStart, ymd, zonedToUtc } from "./time";
-import { platformState, type NewsDraft } from "./news";
+import type { NewsDraft } from "./news";
+import { LEGACY_PAGE, handedOver, liveAtOn, placementOn, placeState } from "./pages";
 
 export const TZ = "Europe/Rome";
 export type ReelLook = "dark" | "pill" | "cartoon";
@@ -50,31 +51,35 @@ export const BUCKETS: { key: Bucket; label: string }[] = [
 ];
 export const BUCKET_LABEL: Record<Bucket, string> = Object.fromEntries(BUCKETS.map((b) => [b.key, b.label])) as Record<Bucket, string>;
 
-export function bucketOf(d: NewsDraft, now: number): Bucket {
+/** Where a reel shows. `page`: how it stands on that page (Scheduled / Posted there); without it, on any page (a reel
+ *  scheduled on one page and posted on another is in Scheduled; its Posted pill shows on the page's own view). A reel
+ *  that only ever lived on @tradr__app gets exactly the answer it got before the pages. */
+export function bucketOf(d: NewsDraft, now: number, page?: string, pageIds: string[] = [LEGACY_PAGE]): Bucket {
   if (d.trashedAt) return "trash";
   if (d.status === "rejected") return "rejected";
-  const s = platformState(d, "ig", now);
-  if (s === "posted") return "posted";
-  if (d.plan || s === "scheduled" || s === "posting") return "scheduled";
-  if (d.status === "approved" || d.keptAt || d.placed || s === "failed") return "kept";
+  const states = (page ? [page] : pageIds).map((p) => placeState(d, p, now));
+  if (states.includes("scheduled")) return "scheduled";
+  if (states.includes("posted")) return "posted";
+  if (d.status === "approved" || d.status === "posted" || d.keptAt || d.placed || states.includes("failed")) return "kept";
   return "review";
 }
 
-/** When it goes live: the planned slot, or the time already on Instagram's schedule. */
-export const goesLiveAt = (d: NewsDraft) => d.plan?.at ?? d.post?.igAt ?? null;
+/** When it goes live: the planned slot, or the time already on Instagram's schedule. On a page: that page's. */
+export const goesLiveAt = (d: NewsDraft, page = LEGACY_PAGE) => liveAtOn(d, page);
 
 /** A planned reel can still be moved or unscheduled until the poster hands it to Instagram (then `post` is set). */
-export const withInstagram = (d: NewsDraft) => !!d.post && (d.post.state !== "failed");
+export const withInstagram = (d: NewsDraft, page = LEGACY_PAGE) => handedOver(placementOn(d, page));
 
 /** Rome wall-clock day + "HH:MM" → ms. */
 export const romeAt = (day: string, time: string) => zonedToUtc(day, time, TZ);
 
-/** Times already taken by a scheduled reel (planned or on Instagram's schedule), excluding `except`. */
-export function takenTimes(reels: NewsDraft[], now: number, except: Set<string> = new Set()) {
+/** Times already taken on a page by a scheduled reel (planned or on Instagram's schedule), excluding `except`. Another
+ *  page's times never count: two pages can go live at the same minute. */
+export function takenTimes(reels: NewsDraft[], now: number, page: string, except: Set<string> = new Set()) {
   const out = new Map<number, NewsDraft>();
   for (const d of reels) {
-    if (except.has(d.id) || bucketOf(d, now) !== "scheduled") continue;
-    const at = goesLiveAt(d);
+    if (except.has(d.id) || d.trashedAt || placeState(d, page, now) !== "scheduled") continue;
+    const at = liveAtOn(d, page);
     if (at) out.set(at, d);
   }
   return out;

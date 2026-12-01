@@ -1,25 +1,42 @@
 import { body, route } from "@/lib/server/api";
 import { IG_MAX_LEAD_MS, IG_MIN_LEAD_MS } from "@/lib/news";
-import { deleteNews, getNews, getNewsDesk, mutateNews, plannedReelIds, UserError } from "@/lib/server/store";
+import { deleteNews, getNews, getNewsDesk, mutateNews, plannedPageMembers, plannedReelIds, UserError } from "@/lib/server/store";
 import { isLook, PLAN_MIN_LEAD_MS, romeAt, slotAt, slotTimes } from "@/lib/reels";
+import { LEGACY_PAGE, pagesOf, pageTimes } from "@/lib/pages";
 import { isValidHm, isValidYmd } from "@/lib/time";
 
 type Ctx = { params: Promise<{ id: string }> };
 type Action = "approve" | "reject" | "changes" | "posted" | "unpost" | "reopen" | "post" | "post-cancel" | "edit" | "swapSlide" | "plan" | "unplan" | "place" | "unplace" | "look"
   // Tradr Media v2 (1 Dec 2026, #377): the reels gallery.
-  | "keep" | "unkeep" | "unschedule" | "trash" | "restore" | "markPosted";
+  | "keep" | "unkeep" | "unschedule" | "trash" | "restore" | "markPosted"
+  // Three pages (#380): `page` names the page for plan / unschedule / markPosted / unmarkPosted (none = @tradr__app, as before).
+  | "unmarkPosted";
 
 // Review actions. Changes are made by the next "make news posts" run, which reads changeNote.
 export const POST = route<Ctx>(async (req, { params }) => {
   const { id } = await params;
-  const b = await body<{ action: Action; note?: string; igAt?: number; field?: "caption" | "x"; value?: string; index?: number; url?: string; w?: number; h?: number; day?: string; slot?: number; time?: string; look?: string; keep?: boolean }>(req);
+  const b = await body<{ action: Action; note?: string; igAt?: number; field?: "caption" | "x"; value?: string; index?: number; url?: string; w?: number; h?: number; day?: string; slot?: number; time?: string; look?: string; keep?: boolean; page?: string }>(req);
   const note = String(b.note || "").trim().slice(0, 2000);
   // Reels planner: where the slot is, and whether another planned reel already has it (read before the write).
   let planAt = 0;
   if (b.action === "place" && (!isValidYmd(b.day) || (b.slot !== 0 && b.slot !== 1))) throw new UserError("Unknown slot");
   let planSlot: 0 | 1 = 0;
-  if (b.action === "plan") {
-    const slots = slotTimes((await getNewsDesk()).reelSlots);
+  // Three pages (#380): which page this is about. Unknown = refused; none = @tradr__app.
+  const deskNow = await getNewsDesk();
+  const pageId = b.page ?? LEGACY_PAGE;
+  const pageCfg = pagesOf(deskNow).find((x) => x.id === pageId);
+  if (!pageCfg) throw new UserError("Unknown page.");
+  const onPage = pageId !== LEGACY_PAGE;
+  if (b.action === "plan" && onPage) {
+    if (!isValidYmd(b.day) || !isValidHm(b.time)) throw new UserError("Pick a day and a time.");
+    const slots = pageTimes(deskNow, pageCfg);
+    planAt = romeAt(b.day, b.time);
+    planSlot = b.time === slots[0] ? 0 : b.time === slots[1] ? 1 : b.time < slots[1] ? 0 : 1;
+    if (planAt - Date.now() < PLAN_MIN_LEAD_MS) throw new UserError("That slot is too soon (Instagram needs about 35 minutes). Pick a later one.");
+    const clash = (await plannedPageMembers(planAt, planAt)).find((m) => m.endsWith(`@${pageId}`) && !m.startsWith(`${id}@`));
+    if (clash) throw new UserError(`That time already has a reel on ${pageCfg.name}. Pick another time.`);
+  } else if (b.action === "plan") {
+    const slots = slotTimes(deskNow.reelSlots);
     if (b.time != null) {
       // v2: any day and time (Rome). Kept on the plan, so changing the default times never moves it.
       if (!isValidYmd(b.day) || !isValidHm(b.time)) throw new UserError("Pick a day and a time.");
@@ -45,6 +62,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
         break;
       case "reject":
         d.plan = null; d.placed = null;
+        for (const pl of Object.values(d.pages ?? {})) if (!pl.post || pl.post.state === "failed") pl.plan = null;
         d.status = "rejected"; d.history.push({ at: now, what: note ? `Rejected: ${note}` : "Rejected" });
         break;
       case "changes":
@@ -117,6 +135,21 @@ export const POST = route<Ctx>(async (req, { params }) => {
         break;
       }
       case "plan": {
+        if (onPage) {
+          // Another page: its own placement. The same reel can be on several pages, each at its own time.
+          if (d.kind !== "reel") throw new UserError("Only reels go in the planner.");
+          if (d.status === "rejected" || d.trashedAt) throw new UserError("Restore it first.");
+          const pl = ((d.pages ??= {})[pageId] ??= {});
+          if (pl.post && pl.post.state !== "failed") throw new UserError(`It's already with Instagram on ${pageCfg.name}. It can't be moved here.`);
+          if (pl.postedAt) throw new UserError(`It's already posted on ${pageCfg.name}.`);
+          const from = pl.plan ? `${pl.plan.day} ${pl.plan.time}` : null;
+          pl.plan = { day: b.day!, slot: planSlot, at: planAt, time: b.time };
+          pl.post = null;
+          if (d.status !== "approved" && d.status !== "posted") { d.status = "approved"; d.approvedAt = now; }
+          d.keptAt ??= now;
+          d.history.push({ at: now, what: from ? `${pageCfg.name}: moved (${from} → ${b.day} ${b.time} Rome)` : `${pageCfg.name}: scheduled for ${b.day} ${b.time} Rome` });
+          break;
+        }
         // Dropped into a planner slot: approved, kept on the draft until the poster releases it 2 h before the slot.
         if (d.kind !== "reel") throw new UserError("Only reels go in the planner.");
         if (d.status === "rejected" || d.trashedAt) throw new UserError("Restore it first.");
@@ -165,12 +198,20 @@ export const POST = route<Ctx>(async (req, { params }) => {
         break;
       case "unkeep":
         // Back to To review. Only for a reel that isn't scheduled or posted.
-        if (d.plan || d.post || d.status === "posted") throw new UserError("Unschedule it first.");
+        if (d.plan || d.post || d.status === "posted" || Object.values(d.pages ?? {}).some((p) => p.plan || p.post || p.postedAt)) throw new UserError("Unschedule it first.");
         d.keptAt = null; d.placed = null;
         if (d.status === "approved") d.status = "draft";
         d.history.push({ at: now, what: "Back to review" });
         break;
       case "unschedule":
+        if (onPage) {
+          const pl = d.pages?.[pageId];
+          if (pl?.post && pl.post.state !== "failed") throw new UserError(`It's already with Instagram on ${pageCfg.name}. Remove it from Instagram's scheduled content instead.`);
+          if (!pl?.plan) break;
+          d.history.push({ at: now, what: `${pageCfg.name}: unscheduled (was ${pl.plan.day} ${pl.plan.time})` });
+          pl.plan = null; pl.post = null; d.keptAt ??= now;
+          break;
+        }
         // v2: off the schedule, stays Kept (approved). The poster only ever sees `plan`, which this clears.
         if (d.post) throw new UserError("It's already with Instagram. Remove it from Instagram's scheduled content instead.");
         if (!d.plan && !d.placed) break;
@@ -181,9 +222,14 @@ export const POST = route<Ctx>(async (req, { params }) => {
         // v2: Delete = to the Trash, never gone. A reel on Instagram's schedule must be removed there first.
         if (d.post && (d.post.state === "queued" || d.post.state === "running")) throw new UserError("It's being handed to Instagram right now. Try again in a minute.");
         if (d.post?.igScheduledAt && d.post.igAt > now) throw new UserError("It's on Instagram's schedule. Delete it in Instagram (Scheduled content) first.");
+        for (const [pid, pl] of Object.entries(d.pages ?? {})) {
+          if (pl.post && (pl.post.state === "queued" || pl.post.state === "running")) throw new UserError(`It's being handed to Instagram on ${pagesOf(deskNow).find((x) => x.id === pid)?.name ?? pid} right now. Try again in a minute.`);
+          if (pl.post?.igScheduledAt && pl.post.igAt > now) throw new UserError(`It's on Instagram's schedule on ${pagesOf(deskNow).find((x) => x.id === pid)?.name ?? pid}. Delete it in Instagram (Scheduled content) first.`);
+        }
         if (d.trashedAt) break;
         const was = d.plan ? ` (was scheduled ${d.plan.day} ${d.plan.time ?? `slot ${d.plan.slot + 1}`})` : "";
         d.plan = null; d.placed = null; d.trashedAt = now;
+        for (const pl of Object.values(d.pages ?? {})) pl.plan = null;
         d.history.push({ at: now, what: `Moved to Trash${was}` });
         break;
       }
@@ -192,12 +238,26 @@ export const POST = route<Ctx>(async (req, { params }) => {
         else if (d.status === "rejected") { d.status = "draft"; d.keptAt = null; d.changeNote = ""; d.history.push({ at: now, what: "Restored (back to review)" }); }
         break;
       case "markPosted":
+        if (onPage) {
+          const pl = (d.pages ??= {})[pageId] ??= {};
+          if (pl.post && pl.post.state !== "failed" && pl.post.state !== "done") throw new UserError("It's on its way to Instagram already.");
+          if (d.trashedAt) throw new UserError("Restore it first.");
+          pl.plan = null; pl.postedAt = now; d.keptAt ??= now;
+          d.history.push({ at: now, what: `${pageCfg.name}: marked posted (posted by hand)` });
+          break;
+        }
         // v2: he posted it himself on Instagram.
         if (d.post && d.post.state !== "failed" && d.post.state !== "done") throw new UserError("It's on its way to Instagram already.");
         if (d.trashedAt) throw new UserError("Restore it first.");
         d.plan = null; d.placed = null;
         d.status = "posted"; d.postedAt = now; d.history.push({ at: now, what: "Marked posted (posted by hand)" });
         break;
+      case "unmarkPosted": {
+        const pl = d.pages?.[pageId];
+        if (onPage && pl?.postedAt) { pl.postedAt = null; d.history.push({ at: now, what: `${pageCfg.name}: posted mark removed` }); }
+        else if (!onPage && d.status === "posted" && !d.post) { d.status = "approved"; d.postedAt = null; d.history.push({ at: now, what: "Posted mark removed" }); }
+        break;
+      }
       case "post-cancel":
         if (d.post?.state !== "queued") throw new UserError("It's already being posted.");
         d.post = null; d.history.push({ at: now, what: "Post cancelled" });

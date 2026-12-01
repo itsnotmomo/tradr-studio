@@ -1,6 +1,7 @@
 import "server-only";
 import { redis } from "./redis";
-import { listPosts } from "./store";
+import { getNews, getNewsDesk, listPosts, plannedPageMembers } from "./store";
+import { pageReady, pagesOf, placementOn, splitMember } from "../pages";
 import { getSettings } from "./settings";
 import { LANGS, LK } from "../langs";
 import { publishAt, slotName, SLOT_ORDER } from "../slots";
@@ -46,6 +47,28 @@ const code = (k: Lang) => LANGS.find((l) => l.k === k)!.code;
 const name = (p: Post) => `'${p.title.trim() || "Untitled"}'`;
 const postScreen = (p: Post, k: Lang) => `/go/${p.id}/${k}`;
 
+/** The "post by hand" reminders due now: a planned reel on a page the poster isn't set up for, within 45 minutes after its
+ *  time. Reads only the small page-plan set. (Sending, and sending once, is runNotifications' job.) */
+export async function handReminders(now: number) {
+  const out: { key: string; title: string; msg: string; path: string }[] = [];
+  const members = await plannedPageMembers(now, now - SLOT_WINDOW);
+  if (!members.length) return out;
+  const pages = pagesOf(await getNewsDesk());
+  for (const m of members) {
+    const [id, pid] = splitMember(m);
+    const page = pages.find((x) => x.id === pid);
+    if (!page || pageReady(page)) continue;
+    const d = await getNews(id);
+    const pl = d && placementOn(d, pid);
+    if (!d || !pl?.plan || d.trashedAt || pl.postedAt) continue;
+    out.push({
+      key: `hand:${id}:${pid}:${pl.plan.at}`, title: `Post by hand · ${page.name}`, path: `/reels?id=${id}`,
+      msg: `${page.name}: post "${d.title}" by hand now (${pl.plan.time ?? ""} Rome). Open it, tap Download, post it, then tap "I posted it".`,
+    });
+  }
+  return out;
+}
+
 export async function runNotifications(now = Date.now()) {
   const [s, posts] = await Promise.all([getSettings(), listPosts()]);
   const sent: string[] = [];
@@ -69,6 +92,12 @@ export async function runNotifications(now = Date.now()) {
         if (await once(`missed:${p.id}:${k}:${at}`, 7 * 86400, () => sendNtfy("Tradr Media", msg, postScreen(p, k)))) sent.push(msg);
       }
     }
+  }
+
+  // Three pages (#380): a reel planned on a page the poster can't post to (not set up yet) is posted by hand. At its
+  // time Tradr Media sends the reminder (once). The reel is also shown as "Post by hand" in the app until it's marked posted.
+  for (const r of await handReminders(now).catch(() => [])) {
+    if (await once(r.key, 3 * 86400, () => sendNtfy(r.title, r.msg, r.path))) sent.push(r.msg);
   }
 
   // Weekly batch, Mondays at the chosen time in your zone.

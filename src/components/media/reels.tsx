@@ -15,11 +15,12 @@ import { Spinner } from "@/components/ui";
 import { Icon, type IconName } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { api } from "@/lib/client/api";
-import { isReel, type NewsDraft } from "@/lib/news";
+import { isReel, type NewsDesk, type NewsDraft, type ReelPage } from "@/lib/news";
 import {
-  BUCKETS, BUCKET_LABEL, PLAN_MIN_LEAD_MS, RELEASE_LEAD_MS, bucketOf, creditOf, goesLiveAt, nextFreeSlots, romeAt, romeDay,
-  slotTimes, takenTimes, type Bucket,
+  BUCKETS, BUCKET_LABEL, PLAN_MIN_LEAD_MS, RELEASE_LEAD_MS, bucketOf, creditOf, nextFreeSlots, romeAt, romeDay,
+  takenTimes, type Bucket,
 } from "@/lib/reels";
+import { LEGACY_PAGE, byHand, handedOver, liveAtOn, pageReady, pagesOf, pageTimes, placeState, placementOn } from "@/lib/pages";
 import { addDays, parseYmd, ymd } from "@/lib/time";
 import { useNews, type Data } from "./board";
 
@@ -46,41 +47,71 @@ const videoOf = (d: NewsDraft) => d.slides[0]?.url ?? null;
 const coverOf = (d: NewsDraft) => d.slides[0]?.poster ?? null;
 const isTouch = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 
+/** The page ids, in the order Settings gives them. */
+type Ctx = { pages: ReelPage[]; ids: string[]; desk: NewsDesk; now: number };
+const pageOf = (c: Ctx, id: string) => c.pages.find((p) => p.id === id);
+/** "Tradr App" → "TA", "range.fx" → "RF". */
+const initials = (name: string) => (name.split(/[\s._\-]+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2) || "?").toUpperCase();
+
+/** Where a reel stands: on one page, or (no page) anywhere. */
+const bucketIn = (c: Ctx, d: NewsDraft, page: string | null) => bucketOf(d, c.now, page ?? undefined, c.ids);
+/** The soonest time a reel goes live (on a page, or on any page) that is still ahead; null if none. */
+function nextLive(c: Ctx, d: NewsDraft, page: string | null) {
+  let best: number | null = null;
+  for (const id of page ? [page] : c.ids) {
+    if (placeState(d, id, c.now) !== "scheduled") continue;
+    const at = liveAtOn(d, id);
+    if (at != null && (best == null || at < best)) best = at;
+  }
+  return best;
+}
+
 /** Sort inside a filter: Scheduled = soonest first; everything else = newest first. */
-function sortFor(b: Bucket | "all", list: NewsDraft[]) {
-  if (b === "scheduled") return [...list].sort((x, y) => (goesLiveAt(x) ?? 0) - (goesLiveAt(y) ?? 0));
+function sortFor(c: Ctx, b: Bucket | "all" | "unused", list: NewsDraft[], page: string | null) {
+  if (b === "scheduled") return [...list].sort((x, y) => (nextLive(c, x, page) ?? 0) - (nextLive(c, y, page) ?? 0));
   if (b === "trash") return [...list].sort((x, y) => (y.trashedAt ?? 0) - (x.trashedAt ?? 0));
   return [...list].sort((x, y) => y.createdAt - x.createdAt);
 }
 
 /** The words on a reel's status pill. */
-function pillText(d: NewsDraft, b: Bucket) {
-  if (b === "scheduled") { const at = goesLiveAt(d); return at ? SHORT.format(at) : "Scheduled"; }
+function pillText(c: Ctx, d: NewsDraft, b: Bucket, page: string | null) {
+  if (b === "scheduled") { const at = nextLive(c, d, page); return at ? SHORT.format(at) : "Scheduled"; }
   if (b === "review" && d.status === "changes") return "Changes asked";
-  if (b === "kept" && d.post?.state === "failed") return "Post failed";
+  if (b === "kept" && c.ids.some((id) => placeState(d, id, c.now) === "failed")) return "Post failed";
   return BUCKET_LABEL[b];
 }
 
+/** One line on one page's placement, in words. */
+function placeLine(c: Ctx, d: NewsDraft, page: ReelPage): string {
+  const st = placeState(d, page.id, c.now);
+  const pl = placementOn(d, page.id);
+  const p = pl.post;
+  if (st === "posted") return p?.igScheduledAt ? `Went live ${when(p.igAt)}.` : `Marked posted${pl.postedAt ? ` ${dayLabel(romeDay(pl.postedAt))}` : ""}.`;
+  if (st === "failed") return `Posting failed: ${p?.error ?? "unknown error"}. Schedule it again, or post it by hand.`;
+  if (st === "scheduled") {
+    if (p && (p.state === "queued" || p.state === "running")) return `Being handed to Instagram now · goes live ${when(p.igAt)}.`;
+    if (p) return `On Instagram's schedule · goes live ${when(p.igAt)}. To change it, use Instagram (Scheduled content).`;
+    if (pl.plan) {
+      if (byHand(pl, page)) return pl.plan.at <= c.now ? `Post it by hand now (${when(pl.plan.at)}).` : `Post by hand ${when(pl.plan.at)}. ${page.handle ? "The poster isn't set up for this page yet." : "This page has no handle yet."}`;
+      const handoff = pl.plan.at - RELEASE_LEAD_MS;
+      return `Goes live ${when(pl.plan.at)}. Handed to Instagram ${handoff > c.now ? `at ${TIME.format(handoff)}` : "within a minute"}; until then you can change it.`;
+    }
+    return "Scheduled.";
+  }
+  return "Not scheduled here.";
+}
+
 /** One line on where a reel stands, in words. */
-function statusLine(d: NewsDraft, b: Bucket, now: number) {
-  const p = d.post;
+function statusLine(c: Ctx, d: NewsDraft, b: Bucket) {
   switch (b) {
     case "review": return d.status === "changes" ? `Changes asked: “${d.changeNote}”` : "Waiting for your review.";
     case "kept":
-      if (p?.state === "failed") return `Posting failed: ${p.error ?? "unknown error"}. Schedule it again.`;
       if (d.placed) return `Placed on ${dayLabel(d.placed.day)} (old planner), not scheduled.`;
       return "Kept. Not scheduled yet.";
-    case "scheduled":
-      if (p && (p.state === "queued" || p.state === "running")) return `Being handed to Instagram now · goes live ${when(p.igAt)}.`;
-      if (p) return `On Instagram's schedule · goes live ${when(p.igAt)}. To change it, use Instagram (Scheduled content).`;
-      if (d.plan) {
-        const handoff = d.plan.at - RELEASE_LEAD_MS;
-        return `Goes live ${when(d.plan.at)}. Handed to Instagram ${handoff > now ? `at ${TIME.format(handoff)}` : "within a minute"}; until then you can change it.`;
-      }
-      return "Scheduled.";
-    case "posted": return p?.igScheduledAt ? `Went live ${when(p.igAt)}.` : `Marked posted${d.postedAt ? ` ${dayLabel(romeDay(d.postedAt))}` : ""}.`;
+    case "scheduled": return "Scheduled. Each page is listed below.";
+    case "posted": return "Posted. Each page is listed below.";
     case "rejected": return "Rejected. Restore puts it back in To review.";
-    case "trash": return `In the Trash since ${dayLabel(romeDay(d.trashedAt ?? now))}. Restore brings it back.`;
+    case "trash": return `In the Trash since ${dayLabel(romeDay(d.trashedAt ?? c.now))}. Restore brings it back.`;
   }
 }
 
@@ -95,7 +126,11 @@ function useReelsData() {
   useEffect(() => { const t = setInterval(() => setClock(Date.now()), 60e3); return () => clearInterval(t); }, []);
   const now = Math.max(data?.now ?? 0, clock);
   const reels = useMemo(() => (data?.drafts ?? []).filter(isReel), [data]);
-  const slots = slotTimes(data?.desk.reelSlots);
+  const desk = data?.desk;
+  const c: Ctx = useMemo(() => {
+    const pages = pagesOf(desk);
+    return { pages, ids: pages.map((p) => p.id), desk: (desk ?? {}) as NewsDesk, now };
+  }, [desk, now]);
 
   const act: ActFn = useCallback(async (d, action, extra, quiet) => {
     try {
@@ -117,15 +152,18 @@ function useReelsData() {
     } catch (e) { toast((e as Error).message, { tone: "error" }); return false; }
   }, [mutate, toast]);
 
-  const setSlots = useCallback(async (times: string[]) => {
+  /** A page's two default times (@tradr__app's are the old "reelSlots", so its scheduled reels keep following them). */
+  const setTimes = useCallback(async (page: ReelPage, times: string[]) => {
     try {
-      const desk = await api<Data["desk"]>("/api/news/desk", { method: "POST", body: { action: "reelSlots", times } });
-      await mutate((x) => x && { ...x, desk }, { revalidate: true });
-      toast(`Default times: ${times.join(" and ")} Rome.`, { ms: 2200 });
+      const body = page.id === LEGACY_PAGE ? { action: "reelSlots", times }
+        : { action: "pages", pages: c.pages.map((p) => ({ id: p.id, name: p.name, handle: p.handle, color: p.color, times: p.id === page.id ? times : p.times })) };
+      const next = await api<Data["desk"]>("/api/news/desk", { method: "POST", body });
+      await mutate((x) => x && { ...x, desk: next }, { revalidate: true });
+      toast(`${page.name}: default times ${times.join(" and ")} Rome.`, { ms: 2200 });
     } catch (e) { toast((e as Error).message, { tone: "error" }); }
-  }, [mutate, toast]);
+  }, [mutate, toast, c.pages]);
 
-  return { data, error, reels, now, slots, act, forget, setSlots };
+  return { data, error, reels, now, c, act, forget, setTimes };
 }
 
 // ---------- Downloads and copying ----------
@@ -199,55 +237,137 @@ function useCopy() {
   };
 }
 
+// ---------- Pages: the switcher, the small badges, and the reminder ----------
+
+const PAGE_KEY = "media:reels-page";
+/** The page the gallery and the Schedule are showing (null = all pages), kept on this device. */
+function usePage(c: Ctx, ready: boolean): [string | null, (p: string | null) => void] {
+  const [p, setP] = useState<string | null | undefined>(undefined);
+  // Read only once data is there, which is only ever in the browser (no server/browser mismatch).
+  const saved = ready ? (() => { try { return localStorage.getItem(PAGE_KEY); } catch { return null; } })() : null;
+  const cur = p !== undefined ? p : (saved && c.ids.includes(saved) ? saved : null);
+  const set = (x: string | null) => { setP(x); try { localStorage.setItem(PAGE_KEY, x ?? ""); } catch { /* fine */ } };
+  return [cur && c.ids.includes(cur) ? cur : null, set];
+}
+
+function PageBar({ c, page, onPage, label = "Page" }: { c: Ctx; page: string | null; onPage: (p: string | null) => void; label?: string }) {
+  return (
+    <div className="pg-bar" role="tablist" aria-label={label}>
+      <button role="tab" className="pg-tab" aria-selected={page === null} onClick={() => onPage(null)}>All pages</button>
+      {c.pages.map((p) => (
+        <button key={p.id} role="tab" className="pg-tab" aria-selected={page === p.id} onClick={() => onPage(p.id)} style={{ "--pc": p.color } as React.CSSProperties}>
+          <i className="pg-dot" />{p.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Small round badges on a reel: one per page it's scheduled, posted or failed on (full colour = scheduled, ring + tick = posted). */
+function Badges({ c, d, size = "sm" }: { c: Ctx; d: NewsDraft; size?: "sm" | "lg" }) {
+  const marks = c.pages.map((p) => ({ p, st: placeState(d, p.id, c.now) })).filter((x) => x.st !== "none");
+  if (!marks.length) return null;
+  return (
+    <span className={`pg-badges ${size}`}>
+      {marks.map(({ p, st }) => (
+        <span key={p.id} className="pg-badge" data-st={st} style={{ "--pc": p.color } as React.CSSProperties}
+          title={`${p.name}: ${st === "scheduled" ? `scheduled ${liveAtOn(d, p.id) ? SHORT.format(liveAtOn(d, p.id)!) : ""}` : st === "posted" ? "posted" : "posting failed"}`}>
+          {size === "lg" ? p.name : initials(p.name)}{st === "posted" ? " ✓" : ""}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** Post by hand: reels scheduled on a page the poster isn't set up for, close to their time (or past it). */
+function HandDue({ c, reels, act, onOpen }: { c: Ctx; reels: NewsDraft[]; act: ActFn; onOpen: (d: NewsDraft) => void }) {
+  const dl = useDownload();
+  const copy = useCopy();
+  const toast = useToast();
+  const due = useMemo(() => {
+    const out: { d: NewsDraft; p: ReelPage; at: number }[] = [];
+    for (const d of reels) {
+      if (d.trashedAt) continue;
+      for (const p of c.pages) {
+        const pl = placementOn(d, p.id);
+        if (pl.plan && byHand(pl, p) && placeState(d, p.id, c.now) === "scheduled" && pl.plan.at - c.now < 60 * 60e3) out.push({ d, p, at: pl.plan.at });
+      }
+    }
+    return out.sort((a, b) => a.at - b.at);
+  }, [reels, c]);
+  if (!due.length) return null;
+  return (
+    <div className="pg-due" role="region" aria-label="Post by hand">
+      <b>Post by hand</b>
+      {due.map(({ d, p, at }) => (
+        <div key={`${d.id}@${p.id}`} className="pg-due-row" style={{ "--pc": p.color } as React.CSSProperties}>
+          <button className="pg-due-t" onClick={() => onOpen(d)}><i className="pg-dot" />{p.name} · {TIME.format(at)} · {d.title}<small>{at <= c.now ? "Now" : `At ${TIME.format(at)} Rome`}</small></button>
+          <button className="btn sm" onClick={() => dl.run([d])}>{dl.busy ? "…" : "Download"}</button>
+          <button className="btn sm" onClick={() => copy([d])}>Copy caption</button>
+          <button className="btn sm primary" onClick={async () => { if (await act(d, "markPosted", { page: p.id })) toast(`Marked posted on ${p.name}.`, { ms: 2000 }); }}>I posted it</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ---------- The gallery ----------
 
 export function Reels() {
   return <Suspense><Gallery /></Suspense>;
 }
 
-type Filter = Bucket | "all";
+type Filter = Bucket | "all" | "unused";
 const FILTER_KEY = "media:reels-filter";
 function savedFilter(): Filter | null {
   try {
     const x = localStorage.getItem(FILTER_KEY);
-    return x && (x === "all" || BUCKETS.some((b) => b.key === x)) ? (x as Filter) : null;
+    return x && (x === "all" || x === "unused" || BUCKETS.some((b) => b.key === x)) ? (x as Filter) : null;
   } catch { return null; }
 }
 
 function Gallery() {
-  const { data, error, reels, now, slots, act, forget } = useReelsData();
+  const { data, error, reels, now, c, act, forget } = useReelsData();
   const toast = useToast();
   const params = useSearchParams();
   const router = useRouter();
+  const [page, setPage] = usePage(c, !!data);
+  const pageCfg = page ? pageOf(c, page) ?? null : null;
   const [filter, setFilterState] = useState<Filter | null>(null);
   const [selecting, setSelecting] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
   const [viewer, setViewer] = useState<{ ids: string[]; id: string } | null>(null);
-  const [scheduling, setScheduling] = useState<NewsDraft[] | null>(null);
+  const [scheduling, setScheduling] = useState<{ items: NewsDraft[]; page?: string } | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState<NewsDraft[] | null>(null);
   const dl = useDownload();
   const copy = useCopy();
 
   const buckets = useMemo(() => {
     const m = new Map<string, Bucket>();
-    for (const d of reels) m.set(d.id, bucketOf(d, now));
+    for (const d of reels) m.set(d.id, bucketIn(c, d, page));
     return m;
-  }, [reels, now]);
+  }, [reels, c, page]);
   const counts = useMemo(() => {
-    const c: Record<Filter, number> = { all: 0, review: 0, kept: 0, scheduled: 0, posted: 0, rejected: 0, trash: 0 };
-    for (const b of buckets.values()) { c[b]++; if (b !== "trash") c.all++; }
-    return c;
+    const k: Record<Filter, number> = { all: 0, review: 0, kept: 0, scheduled: 0, posted: 0, rejected: 0, trash: 0, unused: 0 };
+    for (const b of buckets.values()) { k[b]++; if (b !== "trash") k.all++; if (b === "review" || b === "kept") k.unused++; }
+    return k;
   }, [buckets]);
 
   // First visit: To review when something waits, else All. After that, the last filter used on this device.
   // (Read only once data is there, which is only ever in the browser.)
-  const f: Filter = filter ?? (data ? savedFilter() : null) ?? (counts.review > 0 ? "review" : "all");
+  const saved = data ? savedFilter() : null;
+  const wanted: Filter = filter ?? saved ?? (counts.review > 0 ? "review" : "all");
+  const f: Filter = wanted === "unused" && !page ? "all" : wanted;
   const setFilter = (x: Filter) => {
     setFilterState(x); setSel([]);
     try { localStorage.setItem(FILTER_KEY, x); } catch { /* fine */ }
   };
+  const choosePage = (p: string | null) => { setPage(p); setSel([]); };
 
-  const list = useMemo(() => sortFor(f, reels.filter((d) => (f === "all" ? buckets.get(d.id) !== "trash" : buckets.get(d.id) === f))), [reels, buckets, f]);
+  const list = useMemo(() => sortFor(c, f, reels.filter((d) => {
+    const b = buckets.get(d.id);
+    return f === "all" ? b !== "trash" : f === "unused" ? b === "review" || b === "kept" : b === f;
+  }), page), [reels, buckets, f, c, page]);
   const byId = useMemo(() => new Map(reels.map((d) => [d.id, d])), [reels]);
 
   // Old links (ntfy pushes, the previous screen) open a reel with ?id=.
@@ -284,7 +404,11 @@ function Gallery() {
     stopSelect();
   };
 
-  const nextUp = useMemo(() => reels.filter((d) => buckets.get(d.id) === "scheduled").map((d) => ({ d, at: goesLiveAt(d) ?? 0 })).filter((x) => x.at > now).sort((a, b) => a.at - b.at)[0], [reels, buckets, now]);
+  const nextUp = useMemo(() => reels.map((d) => ({ d, at: nextLive(c, d, page) ?? 0 })).filter((x) => x.at > now).sort((a, b) => a.at - b.at)[0], [reels, c, page, now]);
+  const chips: { key: Filter; label: string }[] = [
+    ...BUCKETS.slice(0, 2), ...(page ? [{ key: "unused" as const, label: `Not on ${pageCfg?.name ?? ""}` }] : []),
+    ...BUCKETS.slice(2, 5), { key: "all" as const, label: "All" }, BUCKETS[5],
+  ];
 
   return (
     <div className="rg mx-auto w-full max-w-[1680px] px-3 md:px-8 pt-4 md:pt-8 pb-28">
@@ -292,7 +416,7 @@ function Gallery() {
         <div className="flex-1 min-w-0">
           <h1 className="serif text-[30px] md:text-[34px] leading-none">Reels</h1>
           <p className="text-[12.5px] muted mt-1 truncate">
-            @tradr__app{counts.review ? ` · ${counts.review} to review` : ""}{nextUp ? ` · next live ${when(nextUp.at)}` : ""}
+            {pageCfg ? `${pageCfg.name}${pageCfg.handle ? ` · @${pageCfg.handle}` : ""}` : `${c.pages.length} pages`}{counts.review ? ` · ${counts.review} to review` : ""}{nextUp ? ` · next live ${when(nextUp.at)}` : ""}
           </p>
         </div>
         {data && (selecting
@@ -300,16 +424,21 @@ function Gallery() {
           : <button className="btn" onClick={() => setSelecting(true)} disabled={!list.length}>Select</button>)}
       </header>
 
-      <div className="rg-filters" role="tablist" aria-label="Show">
-        {([...BUCKETS.slice(0, 5), { key: "all" as const, label: "All" }, BUCKETS[5]]).map((b) => (
-          <button key={b.key} role="tab" aria-selected={f === b.key} className="rg-chip" data-b={b.key} onClick={() => setFilter(b.key)}>
-            {b.key === "trash" && <Icon name="trash" size={13} />}{b.label}<span>{counts[b.key]}</span>
-          </button>
-        ))}
+      <div className="rg-sticky">
+        <PageBar c={c} page={page} onPage={choosePage} />
+        <div className="rg-filters" role="tablist" aria-label="Show">
+          {chips.map((b) => (
+            <button key={b.key} role="tab" aria-selected={f === b.key} className="rg-chip" data-b={b.key} onClick={() => setFilter(b.key)}>
+              {b.key === "trash" && <Icon name="trash" size={13} />}{b.label}<span>{counts[b.key]}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {error && <p className="text-[13px] text-[var(--danger)] py-6">{error.message}</p>}
       {!data && !error && <div className="py-24 flex justify-center muted"><Spinner size={20} /></div>}
+
+      {data && <HandDue c={c} reels={reels} act={act} onOpen={(d) => setViewer({ ids: [d.id], id: d.id })} />}
 
       {data && selecting && (
         <div className="rg-selhint">
@@ -328,11 +457,11 @@ function Gallery() {
       )}
 
       {data && (list.length === 0
-        ? <div className="media-empty mt-4">{EMPTY[f]}</div>
+        ? <div className="media-empty mt-4">{f === "unused" ? `Every reel is already on ${pageCfg?.name ?? "this page"}.` : EMPTY[f]}</div>
         : (
           <div className="rg-grid">
             {list.map((d) => (
-              <Tile key={d.id} d={d} b={buckets.get(d.id)!} selecting={selecting} selected={sel.includes(d.id)} onTap={open} />
+              <Tile key={d.id} c={c} d={d} b={buckets.get(d.id)!} page={page} selecting={selecting} selected={sel.includes(d.id)} onTap={open} />
             ))}
           </div>
         ))}
@@ -350,9 +479,9 @@ function Gallery() {
               {selected.some((d) => buckets.get(d.id) === "review") && <BarBtn icon="check" label="Keep" onClick={() => bulk("keep", "kept", selected.filter((d) => buckets.get(d.id) === "review"))} />}
               {selected.some((d) => buckets.get(d.id) === "rejected") && <BarBtn icon="undo" label="Restore" onClick={() => bulk("restore", "restored", selected.filter((d) => buckets.get(d.id) === "rejected"))} />}
               <BarBtn icon="planner" label="Schedule" onClick={() => {
-                const ok = selected.filter((d) => ["review", "kept", "scheduled"].includes(buckets.get(d.id)!) && !d.post);
+                const ok = selected.filter((d) => !["rejected", "trash"].includes(bucketOf(d, now)));
                 if (!ok.length) toast("None of these can be scheduled here.", { ms: 2500 });
-                else setScheduling(ok);
+                else setScheduling({ items: ok, page: page ?? undefined });
               }} />
               <BarBtn icon="download" label={dl.busy ? "Preparing…" : "Download"} onClick={() => dl.run(selected)} />
               <BarBtn icon="copy" label="Captions" onClick={() => copy(selected)} />
@@ -363,12 +492,12 @@ function Gallery() {
       )}
 
       {view && (
-        <Viewer ids={view.ids} id={view.id} byId={byId} now={now} act={act}
+        <Viewer ids={view.ids} id={view.id} byId={byId} c={c} act={act}
           onMove={(id) => setViewer({ ids: view.ids, id })} onClose={closeViewer}
-          onSchedule={(d) => setScheduling([d])} onForget={(d) => setConfirmEmpty([d])} onTrash={(d) => trash([d])} />
+          onSchedule={(d, p) => setScheduling({ items: [d], page: p })} onForget={(d) => setConfirmEmpty([d])} onTrash={(d) => trash([d])} />
       )}
 
-      {scheduling && <ScheduleSheet items={scheduling} reels={reels} now={now} slots={slots} act={act} onClose={(ok) => { setScheduling(null); if (ok) stopSelect(); }} />}
+      {scheduling && <ScheduleSheet items={scheduling.items} initPage={scheduling.page} reels={reels} c={c} act={act} onClose={(ok) => { setScheduling(null); if (ok) stopSelect(); }} />}
 
       {confirmEmpty && (
         <Confirm title={confirmEmpty.length === 1 ? "Delete this reel forever?" : `Delete ${confirmEmpty.length} reels forever?`}
@@ -394,6 +523,7 @@ const EMPTY: Record<Filter, string> = {
   rejected: "No rejected reels.",
   trash: "The Trash is empty.",
   all: "No reels yet.",
+  unused: "Nothing here.",
 };
 
 function BarBtn({ icon, label, onClick, tone }: { icon: IconName | "check"; label: string; onClick: () => void; tone?: "danger" }) {
@@ -407,13 +537,14 @@ const Check = ({ size = 19 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
 );
 
-function Tile({ d, b, selecting, selected, onTap }: { d: NewsDraft; b: Bucket; selecting: boolean; selected: boolean; onTap: (d: NewsDraft, e: React.MouseEvent) => void }) {
+function Tile({ c, d, b, page, selecting, selected, onTap }: { c: Ctx; d: NewsDraft; b: Bucket; page: string | null; selecting: boolean; selected: boolean; onTap: (d: NewsDraft, e: React.MouseEvent) => void }) {
   const cover = coverOf(d);
   return (
-    <button type="button" className="rg-tile" data-sel={selected || undefined} aria-pressed={selecting ? selected : undefined} aria-label={`${d.title}, ${pillText(d, b)}`} onClick={(e) => onTap(d, e)}>
+    <button type="button" className="rg-tile" data-sel={selected || undefined} aria-pressed={selecting ? selected : undefined} aria-label={`${d.title}, ${pillText(c, d, b, page)}`} onClick={(e) => onTap(d, e)}>
       {cover ? <img src={cover} alt="" loading="lazy" decoding="async" draggable={false} /> : <span className="rg-nocover"><Icon name="reels" size={22} /></span>}
-      <span className="rg-pill" data-b={b}>{pillText(d, b)}</span>
+      <span className="rg-pill" data-b={b}>{pillText(c, d, b, page)}</span>
       {selecting && <span className="rg-check" data-on={selected || undefined}>{selected && <Check size={15} />}</span>}
+      {!selecting && <Badges c={c} d={d} />}
       <span className="rg-foot">
         <span className="rg-title">{d.title}</span>
         {d.slides[0]?.duration ? <span className="rg-dur">{dur(d.slides[0].duration)}</span> : null}
@@ -424,9 +555,9 @@ function Tile({ d, b, selecting, selected, onTap }: { d: NewsDraft; b: Bucket; s
 
 // ---------- The full-screen viewer ----------
 
-function Viewer({ ids, id, byId, now, act, onMove, onClose, onSchedule, onForget, onTrash }: {
-  ids: string[]; id: string; byId: Map<string, NewsDraft>; now: number; act: ActFn; onMove: (id: string) => void; onClose: () => void;
-  onSchedule: (d: NewsDraft) => void; onForget: (d: NewsDraft) => void; onTrash: (d: NewsDraft) => void;
+function Viewer({ ids, id, byId, c, act, onMove, onClose, onSchedule, onForget, onTrash }: {
+  ids: string[]; id: string; byId: Map<string, NewsDraft>; c: Ctx; act: ActFn; onMove: (id: string) => void; onClose: () => void;
+  onSchedule: (d: NewsDraft, page?: string) => void; onForget: (d: NewsDraft) => void; onTrash: (d: NewsDraft) => void;
 }) {
   const toast = useToast();
   const dl = useDownload();
@@ -471,7 +602,7 @@ function Viewer({ ids, id, byId, now, act, onMove, onClose, onSchedule, onForget
   const togglePlay = () => { const v = vref.current; if (!v) return; if (v.paused) { void v.play(); setPaused(false); } else { v.pause(); setPaused(true); } };
   const toggleMute = () => { const v = vref.current; if (!v) return; v.muted = !v.muted; mutedRef.current = v.muted; setMuted(v.muted); if (v.paused) { void v.play(); setPaused(false); } };
 
-  const b = d ? bucketOf(d, now) : "review";
+  const b = d ? bucketOf(d, c.now, undefined, c.ids) : "review";
   const run = async (key: string, fn: () => Promise<unknown>) => { setBusy(key); try { await fn(); } finally { setBusy(null); } };
   /** After a review decision, go on to the next reel in the list (the daily check in one pass). */
   const decide = (key: string, action: string, msg: string) => run(key, async () => {
@@ -509,30 +640,27 @@ function Viewer({ ids, id, byId, now, act, onMove, onClose, onSchedule, onForget
   if (!d) return null;
   const credit = creditOf(d.caption);
   const nextD = live[i + 1] ? byId.get(live[i + 1]) : null;
-  const locked = !!d.post && d.post.state !== "failed" && b === "scheduled";
 
   type A = { key: string; label: string; icon: IconName | "check"; onClick: () => void; tone?: "good" | "danger" };
   const A = {
     keep: { key: "keep", label: "Keep", icon: "check", tone: "good", onClick: () => decide("keep", "keep", "Kept.") } as A,
     reject: { key: "reject", label: "Reject", icon: "x", tone: "danger", onClick: () => decide("reject", "reject", "Rejected.") } as A,
-    schedule: { key: "schedule", label: b === "scheduled" ? "Change time" : "Schedule", icon: "planner", onClick: () => onSchedule(d) } as A,
-    unschedule: { key: "unschedule", label: "Unschedule", icon: "undo", onClick: () => run("unschedule", async () => { if (await act(d, "unschedule")) toast("Unscheduled. It's in Kept.", { ms: 2000 }); }) } as A,
+    schedule: { key: "schedule", label: "Schedule", icon: "planner", onClick: () => onSchedule(d) } as A,
     download: { key: "download", label: dl.busy ? "Preparing…" : "Download", icon: "download", onClick: () => dl.run([d]) } as A,
     copy: { key: "copy", label: "Copy caption", icon: "copy", onClick: () => copy([d]) } as A,
     trash: { key: "trash", label: "Trash", icon: "trash", tone: "danger", onClick: () => { onTrash(d); if (i < live.length - 1) go(1); } } as A,
     restore: { key: "restore", label: "Restore", icon: "undo", onClick: () => run("restore", async () => { if (await act(d, "restore")) toast("Restored.", { ms: 1600 }); }) } as A,
     unkeep: { key: "unkeep", label: "Back to review", icon: "undo", onClick: () => run("unkeep", async () => { if (await act(d, "unkeep")) toast("Back in To review.", { ms: 1600 }); }) } as A,
     changes: { key: "changes", label: "Ask changes", icon: "edit", onClick: () => { setNote(d.status === "changes" ? d.changeNote : ""); setNoteOpen(true); } } as A,
-    posted: { key: "posted", label: "I posted it", icon: "instagram", onClick: () => run("posted", async () => { if (await act(d, "markPosted")) toast("Marked as posted.", { ms: 1600 }); }) } as A,
     forget: { key: "forget", label: "Delete forever", icon: "trash", tone: "danger", onClick: () => onForget(d) } as A,
   };
   const [primary, rest]: [A[], A[]] =
-    b === "review" ? [[A.keep, A.reject], [A.schedule, A.download, A.copy, A.changes, A.posted, A.trash]]
-    : b === "kept" ? [[A.schedule], [A.download, A.copy, A.unkeep, A.posted, A.reject, A.trash]]
-    : b === "scheduled" ? (locked ? [[], [A.download, A.copy]] : [[A.schedule, A.unschedule], [A.download, A.copy, A.trash]])
-    : b === "posted" ? [[], [A.download, A.copy, A.trash]]
+    b === "review" ? [[A.keep, A.reject], [A.schedule, A.download, A.copy, A.changes, A.trash]]
+    : b === "kept" ? [[A.schedule], [A.download, A.copy, A.unkeep, A.reject, A.trash]]
+    : b === "scheduled" || b === "posted" ? [[A.schedule], [A.download, A.copy, A.trash]]
     : b === "rejected" ? [[A.restore], [A.keep, A.download, A.copy, A.trash]]
     : [[A.restore], [A.download, A.copy, A.forget]];
+  const showPages = b === "kept" || b === "scheduled" || b === "posted" || b === "review";
 
   return (
     <div className="rv" role="dialog" aria-modal="true" aria-label={d.title}>
@@ -544,7 +672,7 @@ function Viewer({ ids, id, byId, now, act, onMove, onClose, onSchedule, onForget
         <div className="rv-top">
           <button className="rv-round" onClick={onClose} aria-label="Close"><Icon name="x" size={20} /></button>
           <span className="rv-count">{i + 1} / {live.length}</span>
-          <span className="rg-pill static" data-b={b}>{pillText(d, b)}</span>
+          <span className="rg-pill static" data-b={b}>{pillText(c, d, b, null)}</span>
         </div>
         {paused && <button className="rv-play" onClick={togglePlay} aria-label="Play">▶</button>}
         <button className="rv-round rv-sound" onClick={toggleMute} aria-label={muted ? "Sound on" : "Sound off"}>{muted ? "🔇" : "🔊"}</button>
@@ -559,7 +687,7 @@ function Viewer({ ids, id, byId, now, act, onMove, onClose, onSchedule, onForget
 
       <aside className="rv-panel">
         <div className="rv-title">{d.title}</div>
-        <div className="rv-line">{statusLine(d, b, now)}</div>
+        <div className="rv-line">{statusLine(c, d, b)}</div>
         {primary.length > 0 && (
           <div className="rv-primary">
             {primary.map((a) => (
@@ -569,6 +697,11 @@ function Viewer({ ids, id, byId, now, act, onMove, onClose, onSchedule, onForget
             ))}
           </div>
         )}
+
+        {showPages && b !== "review" && (
+          <PagesPanel c={c} d={d} act={act} busy={busy} run={run} onSchedule={onSchedule} dl={dl} copy={copy} />
+        )}
+
         <div className="rv-acts">
           {rest.map((a) => (
             <button key={a.key} className="rv-act" data-tone={a.tone} disabled={busy === a.key} onClick={a.onClick}>
@@ -612,103 +745,230 @@ function Viewer({ ids, id, byId, now, act, onMove, onClose, onSchedule, onForget
   );
 }
 
-// ---------- Scheduling: a day and a time (Rome) ----------
-
-const DAYS_AHEAD = 28;
-
-function ScheduleSheet({ items, reels, now, slots, act, onClose, at }: {
-  items: NewsDraft[]; reels: NewsDraft[]; now: number; slots: [string, string]; act: ActFn; onClose: (ok: boolean) => void; at?: { day: string; time: string };
+/** Where this reel is on every page, with that page's own buttons: Schedule / Change time / Unschedule / I posted it. */
+function PagesPanel({ c, d, act, busy, run, onSchedule, dl, copy }: {
+  c: Ctx; d: NewsDraft; act: ActFn; busy: string | null; run: (k: string, f: () => Promise<unknown>) => Promise<void>;
+  onSchedule: (d: NewsDraft, page?: string) => void; dl: { run: (l: NewsDraft[]) => Promise<void>; busy: boolean }; copy: (l: NewsDraft[]) => Promise<void>;
 }) {
   const toast = useToast();
+  return (
+    <div className="rv-sec pg-panel">
+      <div className="rv-sechead"><span>Pages</span></div>
+      {c.pages.map((p) => {
+        const st = placeState(d, p.id, c.now);
+        const pl = placementOn(d, p.id);
+        const hand = byHand(pl, p);
+        const onIg = handedOver(pl) && st === "scheduled";
+        const key = (a: string) => `${a}:${p.id}`;
+        const at = liveAtOn(d, p.id);
+        return (
+          <div key={p.id} className="pg-row" style={{ "--pc": p.color } as React.CSSProperties}>
+            <div className="pg-row-h">
+              <i className="pg-dot" /><b>{p.name}</b>
+              <span className="pg-row-s" data-st={st}>{st === "scheduled" ? (hand ? "Post by hand" : onIg ? "With Instagram" : "Scheduled") : st === "posted" ? "Posted" : st === "failed" ? "Failed" : "Not scheduled"}{at && st === "scheduled" ? ` · ${SHORT.format(at)}` : ""}</span>
+            </div>
+            <div className="pg-row-l">{placeLine(c, d, p)}</div>
+            <div className="pg-row-a">
+              {(st === "none" || st === "failed") && <button className="btn sm" onClick={() => onSchedule(d, p.id)}>Schedule here</button>}
+              {st === "scheduled" && !onIg && (
+                <>
+                  <button className="btn sm" onClick={() => onSchedule(d, p.id)}>Change time</button>
+                  <button className="btn sm" disabled={busy === key("un")} onClick={() => run(key("un"), async () => { if (await act(d, "unschedule", { page: p.id })) toast(`Off ${p.name}'s schedule.`, { ms: 2000 }); })}>Unschedule</button>
+                </>
+              )}
+              {hand && (
+                <>
+                  <button className="btn sm" onClick={() => dl.run([d])}>{dl.busy ? "…" : "Download"}</button>
+                  <button className="btn sm" onClick={() => copy([d])}>Copy caption</button>
+                </>
+              )}
+              {st !== "posted" && !onIg && <button className="btn sm" disabled={busy === key("posted")} onClick={() => run(key("posted"), async () => { if (await act(d, "markPosted", { page: p.id })) toast(`Marked posted on ${p.name}.`, { ms: 1800 }); })}>I posted it</button>}
+              {st === "posted" && !(pl.post?.igScheduledAt) && <button className="btn sm ghost" disabled={busy === key("unposted")} onClick={() => run(key("unposted"), async () => { if (await act(d, "unmarkPosted", { page: p.id })) toast("Posted mark removed.", { ms: 1800 }); })}>Not posted after all</button>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------- Scheduling: pages, a day and a time (Rome) ----------
+
+const DAYS_AHEAD = 28;
+type When = { day: string; time: string };
+
+function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
+  items: NewsDraft[]; reels: NewsDraft[]; c: Ctx; act: ActFn; onClose: (ok: boolean) => void; initPage?: string; at?: When;
+}) {
+  const toast = useToast();
+  const { now } = c;
   const many = items.length > 1;
+  const one = items[0];
   const except = useMemo(() => new Set(items.map((d) => d.id)), [items]);
-  const taken = useMemo(() => takenTimes(reels, now, except), [reels, now, except]);
-  const first = useMemo(() => nextFreeSlots(1, { now, slots, taken })[0], [now, slots, taken]);
+  const takenBy = useMemo(() => Object.fromEntries(c.ids.map((id) => [id, takenTimes(reels, now, id, except)])), [c.ids, reels, now, except]);
+  const timesOf = (id: string) => pageTimes(c.desk, pageOf(c, id)!);
   const today = romeDay(now);
-  const [day, setDay] = useState(at?.day ?? first?.day ?? today);
-  const [time, setTime] = useState(at?.time ?? first?.time ?? slots[0]);
+  // Starts on the page asked for, else the first page this reel isn't on yet.
+  const [sel, setSel] = useState<string[]>(() => [initPage && c.ids.includes(initPage) ? initPage
+    : c.ids.find((id) => ["none", "failed"].includes(placeState(items[0], id, c.now))) ?? c.ids[0]]);
+  const [active, setActive] = useState(sel[0]);
+  const [picked, setPicked] = useState<Record<string, When>>(at && initPage ? { [initPage]: at } : {});
+  const [from, setFrom] = useState(today);
   const [other, setOther] = useState(false);
   const [busy, setBusy] = useState(false);
   const days = Array.from({ length: DAYS_AHEAD }, (_, k) => plusDays(today, k));
+
+  /** The day + time for a page (single reel): what was chosen, else where the reel already is there, else the first free default time. */
+  const whenFor = (id: string): When => {
+    if (picked[id]) return picked[id];
+    const pl = !many ? placementOn(one, id) : null;
+    if (pl?.plan && placeState(one, id, now) === "scheduled") return { day: pl.plan.day, time: pl.plan.time ?? romeTimeOf(pl.plan.at) };
+    const first = nextFreeSlots(1, { now, slots: timesOf(id), taken: takenBy[id] })[0];
+    return first ? { day: first.day, time: first.time } : { day: today, time: timesOf(id)[0] };
+  };
+  const toggle = (id: string) => {
+    setSel((s) => {
+      if (s.includes(id)) return s.length > 1 ? s.filter((x) => x !== id) : s;
+      setActive(id); setOther(false);
+      return [...s, id];
+    });
+  };
+  const actCfg = pageOf(c, active)!;
+  const w = whenFor(active);
   const perDay = useMemo(() => {
     const m = new Map<string, number>();
-    for (const t of taken.keys()) { const k = romeDay(t); m.set(k, (m.get(k) ?? 0) + 1); }
+    for (const t of takenBy[active].keys()) { const k = romeDay(t); m.set(k, (m.get(k) ?? 0) + 1); }
     return m;
-  }, [taken]);
+  }, [takenBy, active]);
 
-  const atMs = romeAt(day, time);
-  const tooSoon = atMs - now < PLAN_MIN_LEAD_MS;
-  const clash = taken.get(atMs);
-  const plan = useMemo(() => (many ? nextFreeSlots(items.length, { now, slots, taken, fromDay: day }) : []), [many, items.length, now, slots, taken, day]);
+  // Problems per selected page (single reel).
+  const problem = (id: string): string | null => {
+    const x = whenFor(id); const ms = romeAt(x.day, x.time);
+    const pl = placementOn(one, id);
+    if (placeState(one, id, now) === "posted") return "Already posted here.";
+    if (pl.post && pl.post.state !== "failed" && placeState(one, id, now) === "scheduled") return "Already with Instagram here.";
+    if (ms - now < PLAN_MIN_LEAD_MS) return "Too soon (Instagram needs about 35 minutes).";
+    const t = takenBy[id].get(ms);
+    if (t) return `“${t.title}” already goes live then.`;
+    return null;
+  };
+  // "Also on…": where the reel already is on pages that aren't being changed here.
+  const also = c.pages.filter((p) => !sel.includes(p.id) && !many).map((p) => ({ p, st: placeState(one, p.id, now), at: liveAtOn(one, p.id) })).filter((x) => x.st === "scheduled" || x.st === "posted");
+
+  // Several reels: each page takes the next free default times, in order.
+  const plans = useMemo(() => (many ? Object.fromEntries(sel.map((id) => [id, nextFreeSlots(items.length, { now, slots: timesOf(id), taken: takenBy[id], fromDay: from })])) : {}),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [many, sel, items.length, now, takenBy, from]);
+
+  const bad = many ? sel.some((id) => (plans[id]?.length ?? 0) < items.length) : sel.some((id) => problem(id));
 
   const go = async () => {
     setBusy(true);
     try {
-      if (!many) {
-        if (await act(items[0], "plan", { day, time })) { toast(`Scheduled ${when(atMs)}.`, { ms: 2400 }); onClose(true); }
-        return;
-      }
       let n = 0;
-      for (let k = 0; k < items.length && k < plan.length; k++) if (await act(items[k], "plan", { day: plan[k].day, time: plan[k].time })) n++;
-      toast(`${n} reel${n === 1 ? "" : "s"} scheduled.`, { ms: 2400 });
-      onClose(true);
+      if (!many) {
+        for (const id of sel) { const x = whenFor(id); if (await act(one, "plan", { day: x.day, time: x.time, page: id })) n++; }
+        if (n) toast(sel.length === 1 ? `Scheduled ${when(romeAt(w.day, w.time))}.` : `Scheduled on ${n} page${n === 1 ? "" : "s"}.`, { ms: 2400 });
+      } else {
+        for (const id of sel) for (let k = 0; k < items.length; k++) { const pl = plans[id][k]; if (pl && await act(items[k], "plan", { day: pl.day, time: pl.time, page: id })) n++; }
+        toast(`${n} placement${n === 1 ? "" : "s"} scheduled.`, { ms: 2400 });
+      }
+      if (n) onClose(true);
     } finally { setBusy(false); }
   };
 
+  const label = (id: string) => { const x = whenFor(id); return `${pageOf(c, id)!.name} ${relDay(x.day, now)}, ${x.time}`; };
+
   return (
-    <SheetBox title={many ? `Schedule ${items.length} reels` : items[0].plan ? "Change the time" : "Schedule"} onClose={() => onClose(false)}>
-      {!many && <MiniReel d={items[0]} />}
-      <div className="sc-label">{many ? "Starting from" : "Day"}</div>
-      <div className="sc-days">
-        {days.map((x) => (
-          <button key={x} className="sc-day" aria-pressed={day === x} onClick={() => setDay(x)}>
-            <b>{x === today ? "Today" : x === plusDays(today, 1) ? "Tmrw" : DAY_FMT.format(new Date(`${x}T12:00:00Z`)).split(" ")[0]}</b>
-            <span>{DAY_FMT.format(new Date(`${x}T12:00:00Z`)).split(" ").slice(1).join(" ")}</span>
-            <i>{"•".repeat(Math.min(3, perDay.get(x) ?? 0))}</i>
+    <SheetBox title={many ? `Schedule ${items.length} reels` : initPage && placeState(one, initPage, now) === "scheduled" ? "Change the time" : "Schedule"} onClose={() => onClose(false)}>
+      {!many && <MiniReel d={one} />}
+      {also.length > 0 && (
+        <p className="pg-also">Also on {also.map((x) => `${x.p.name}, ${x.st === "posted" ? "posted" : x.at ? SHORT.format(x.at) : "scheduled"}`).join(" · ")}</p>
+      )}
+      <div className="sc-label">Pages</div>
+      <div className="pg-pick">
+        {c.pages.map((p) => (
+          <button key={p.id} className="pg-chip" aria-pressed={sel.includes(p.id)} onClick={() => toggle(p.id)} style={{ "--pc": p.color } as React.CSSProperties}>
+            <i className="pg-dot" />{p.name}
           </button>
         ))}
       </div>
 
       {!many ? (
         <>
+          {sel.length > 1 && (
+            <ul className="pg-sum">
+              {sel.map((id) => (
+                <li key={id} style={{ "--pc": pageOf(c, id)!.color } as React.CSSProperties} data-on={active === id || undefined}>
+                  <button onClick={() => { setActive(id); setOther(false); }}><i className="pg-dot" />{label(id)}{problem(id) ? " ⚠" : ""}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="sc-label">Day{sel.length > 1 ? ` · ${actCfg.name}` : ""}</div>
+          <div className="sc-days">
+            {days.map((x) => (
+              <button key={x} className="sc-day" aria-pressed={w.day === x} onClick={() => setPicked((m) => ({ ...m, [active]: { day: x, time: whenFor(active).time } }))}>
+                <b>{x === today ? "Today" : x === plusDays(today, 1) ? "Tmrw" : DAY_FMT.format(new Date(`${x}T12:00:00Z`)).split(" ")[0]}</b>
+                <span>{DAY_FMT.format(new Date(`${x}T12:00:00Z`)).split(" ").slice(1).join(" ")}</span>
+                <i>{"•".repeat(Math.min(3, perDay.get(x) ?? 0))}</i>
+              </button>
+            ))}
+          </div>
           <div className="sc-label">Time <span className="faint">(Rome)</span></div>
           <div className="sc-times">
-            {slots.map((t) => {
-              const ms = romeAt(day, t);
-              const by = taken.get(ms);
+            {timesOf(active).map((t) => {
+              const ms = romeAt(w.day, t);
+              const by = takenBy[active].get(ms);
               const off = ms - now < PLAN_MIN_LEAD_MS;
               return (
-                <button key={t} className="sc-time" aria-pressed={!other && time === t} disabled={off || !!by} onClick={() => { setOther(false); setTime(t); }}>
+                <button key={t} className="sc-time" aria-pressed={!other && w.time === t} disabled={off || !!by} onClick={() => { setOther(false); setPicked((m) => ({ ...m, [active]: { day: w.day, time: t } })); }}>
                   <b>{t}</b><span>{off ? "Passed" : by ? `Taken: ${by.title}` : "Free"}</span>
                 </button>
               );
             })}
             <label className="sc-time sc-other" aria-pressed={other}>
               <b>Other</b>
-              <input type="time" value={other ? time : ""} step={300} onFocus={() => setOther(true)} onChange={(e) => { setOther(true); if (e.target.value) setTime(e.target.value); }} aria-label="Other time" />
+              <input type="time" value={other ? w.time : ""} step={300} onFocus={() => setOther(true)} onChange={(e) => { setOther(true); if (e.target.value) setPicked((m) => ({ ...m, [active]: { day: w.day, time: e.target.value } })); }} aria-label="Other time" />
             </label>
           </div>
-          {tooSoon && <p className="sc-warn">That&apos;s too soon: Instagram needs about 35 minutes. Pick a later time.</p>}
-          {!tooSoon && clash && <p className="sc-warn">“{clash.title}” already goes live then.</p>}
-          <button className="btn primary sc-go" disabled={busy || tooSoon || !!clash} onClick={go}>
-            {busy ? <Spinner /> : `Schedule · ${relDay(day, now)}, ${time}`}
+          {sel.map((id) => { const pr = problem(id); return pr ? <p key={id} className="sc-warn">{pageOf(c, id)!.name}: {pr}</p> : null; })}
+          {sel.some((id) => { const pg = pageOf(c, id)!; return !pageReady(pg); }) && (
+            <p className="pg-hand">{sel.filter((id) => !pageReady(pageOf(c, id)!)).map((id) => pageOf(c, id)!.name).join(", ")}: the poster isn&apos;t set up for {sel.filter((id) => !pageReady(pageOf(c, id)!)).length > 1 ? "these pages" : "this page"} yet, so you post by hand (Tradr Media reminds you at the time).</p>
+          )}
+          <button className="btn primary sc-go" disabled={busy || bad} onClick={go}>
+            {busy ? <Spinner /> : sel.length === 1 ? `Schedule · ${label(sel[0])}` : `Schedule on ${sel.length} pages`}
           </button>
         </>
       ) : (
         <>
-          <div className="sc-label">They take the next free times ({slots.join(" and ")} Rome), in this order:</div>
+          <div className="sc-label">Starting from</div>
+          <div className="sc-days">
+            {days.map((x) => (
+              <button key={x} className="sc-day" aria-pressed={from === x} onClick={() => setFrom(x)}>
+                <b>{x === today ? "Today" : x === plusDays(today, 1) ? "Tmrw" : DAY_FMT.format(new Date(`${x}T12:00:00Z`)).split(" ")[0]}</b>
+                <span>{DAY_FMT.format(new Date(`${x}T12:00:00Z`)).split(" ").slice(1).join(" ")}</span>
+              </button>
+            ))}
+          </div>
+          <div className="sc-label">Each page takes its own next free times, in this order:</div>
           <ol className="sc-plan">
             {items.map((d, k) => (
-              <li key={d.id}><MiniReel d={d} small /><span className="sc-plan-at">{plan[k] ? `${relDay(plan[k].day, now)}, ${plan[k].time}` : "No free time"}</span></li>
+              <li key={d.id}><MiniReel d={d} small />
+                <span className="sc-plan-at">{sel.map((id) => <span key={id} className="pg-at" style={{ "--pc": pageOf(c, id)!.color } as React.CSSProperties}><i className="pg-dot" />{plans[id]?.[k] ? `${relDay(plans[id][k].day, now)}, ${plans[id][k].time}` : "No free time"}</span>)}</span>
+              </li>
             ))}
           </ol>
-          <button className="btn primary sc-go" disabled={busy || plan.length < items.length} onClick={go}>{busy ? <Spinner /> : `Schedule ${items.length} reels`}</button>
+          <button className="btn primary sc-go" disabled={busy || bad} onClick={go}>{busy ? <Spinner /> : `Schedule ${items.length} reels${sel.length > 1 ? ` on ${sel.length} pages` : ""}`}</button>
         </>
       )}
-      <p className="sc-foot">The Mac hands each reel to Instagram&apos;s scheduler 2 hours before it goes live. Until then you can change or unschedule it here.</p>
+      <p className="sc-foot">For @tradr__app the Mac hands each reel to Instagram&apos;s scheduler 2 hours before it goes live; other pages work the same once they&apos;re connected (Settings → Pages). Until then you can change or unschedule it here.</p>
     </SheetBox>
   );
 }
+
+/** "HH:MM" Rome of a moment. */
+const romeTimeOf = (ms: number) => TIME.format(ms);
 
 function MiniReel({ d, small = false }: { d: NewsDraft; small?: boolean }) {
   return (
@@ -747,36 +1007,51 @@ function Confirm({ title, body, action, onYes, onNo }: { title: string; body: st
   );
 }
 
-// ---------- The Schedule screen: day by day ----------
+// ---------- The Schedule screen: day by day, per page or all pages ----------
 
 export function ReelSchedule() {
   return <Suspense><ScheduleView /></Suspense>;
 }
 
+type Row = { time: string; at: number; d: NewsDraft | null; p: ReelPage };
+
 function ScheduleView() {
-  const { data, error, reels, now, slots, act, forget, setSlots } = useReelsData();
+  const { data, error, reels, now, c, act, forget, setTimes } = useReelsData();
   const toast = useToast();
+  const [page, setPage] = usePage(c, !!data);
+  const pageCfg = page ? pageOf(c, page) ?? null : null;
   const [weeks, setWeeks] = useState(2);
-  const [pick, setPick] = useState<{ day: string; time: string } | null>(null);
-  const [scheduling, setScheduling] = useState<NewsDraft | null>(null);
+  const [pick, setPick] = useState<{ day: string; time: string; page: string } | null>(null);
+  const [scheduling, setScheduling] = useState<{ d: NewsDraft; page?: string } | null>(null);
   const [viewer, setViewer] = useState<{ ids: string[]; id: string } | null>(null);
   const [confirm, setConfirm] = useState<NewsDraft | null>(null);
   const [edit, setEdit] = useState(false);
-  const [t0, setT0] = useState(slots[0]); const [t1, setT1] = useState(slots[1]);
+  const [t0, setT0] = useState("15:00"); const [t1, setT1] = useState("21:00");
   const byId = useMemo(() => new Map(reels.map((d) => [d.id, d])), [reels]);
   const today = romeDay(now);
+  const shown = useMemo(() => (pageCfg ? [pageCfg] : c.pages), [pageCfg, c.pages]);
 
-  const scheduled = useMemo(() => reels.filter((d) => bucketOf(d, now) === "scheduled").map((d) => ({ d, at: goesLiveAt(d) ?? 0 })).sort((a, b) => a.at - b.at), [reels, now]);
-  const kept = useMemo(() => sortFor("kept", reels.filter((d) => bucketOf(d, now) === "kept" && !d.post)), [reels, now]);
-  const review = useMemo(() => sortFor("review", reels.filter((d) => bucketOf(d, now) === "review")), [reels, now]);
+  // Every scheduled placement on the pages shown, soonest first.
+  const placements = useMemo(() => {
+    const out: { d: NewsDraft; p: ReelPage; at: number }[] = [];
+    for (const d of reels) {
+      if (d.trashedAt) continue;
+      for (const p of shown) if (placeState(d, p.id, now) === "scheduled") { const at = liveAtOn(d, p.id); if (at) out.push({ d, p, at }); }
+    }
+    return out.sort((a, b) => a.at - b.at);
+  }, [reels, shown, now]);
+  const pool = useMemo(() => (page ? reels.filter((d) => { const b = bucketOf(d, now, page, c.ids); return b === "kept" || b === "review"; }) : []), [reels, page, now, c.ids]);
+  const kept = sortFor(c, "kept", pool.filter((d) => bucketOf(d, now, page ?? undefined, c.ids) === "kept"), page);
+  const review = sortFor(c, "review", pool.filter((d) => bucketOf(d, now, page ?? undefined, c.ids) === "review"), page);
   const days = Array.from({ length: weeks * 7 }, (_, k) => plusDays(today, k));
-  const later = scheduled.filter((x) => romeDay(x.at) > days[days.length - 1]);
-  const ids = scheduled.map((x) => x.d.id);
+  const later = placements.filter((x) => romeDay(x.at) > days[days.length - 1]);
+  const ids = [...new Set(placements.map((x) => x.d.id))];
+  const times = pageCfg ? pageTimes(c.desk, pageCfg) : null;
 
-  const rows = (day: string) => {
-    const mine = scheduled.filter((x) => romeDay(x.at) === day);
-    const out: { time: string; at: number; d: NewsDraft | null }[] = mine.map((x) => ({ time: TIME.format(x.at), at: x.at, d: x.d }));
-    for (const t of slots) { const at = romeAt(day, t); if (!mine.some((x) => x.at === at)) out.push({ time: t, at, d: null }); }
+  const rows = (day: string): Row[] => {
+    const mine = placements.filter((x) => romeDay(x.at) === day);
+    const out: Row[] = mine.map((x) => ({ time: TIME.format(x.at), at: x.at, d: x.d, p: x.p }));
+    if (pageCfg && times) for (const t of times) { const at = romeAt(day, t); if (!mine.some((x) => x.at === at)) out.push({ time: t, at, d: null, p: pageCfg }); }
     return out.sort((a, b) => a.at - b.at);
   };
 
@@ -785,46 +1060,56 @@ function ScheduleView() {
       <header className="rg-head">
         <div className="flex-1 min-w-0">
           <h1 className="serif text-[30px] md:text-[34px] leading-none">Schedule</h1>
-          <p className="text-[12.5px] muted mt-1">{scheduled.length} scheduled · {kept.length} kept, not scheduled · Rome time</p>
+          <p className="text-[12.5px] muted mt-1">{pageCfg ? `${pageCfg.name} · ` : ""}{placements.length} scheduled{pageCfg ? ` · ${kept.length} kept, not on ${pageCfg.name}` : ""} · Rome time</p>
         </div>
       </header>
-      <div className="rs-defaults">
-        {edit ? (
-          <>
-            <span>Default times</span>
-            <input type="time" value={t0} onChange={(e) => setT0(e.target.value)} aria-label="First time" />
-            <input type="time" value={t1} onChange={(e) => setT1(e.target.value)} aria-label="Second time" />
-            <button className="btn sm primary" onClick={() => { void setSlots([t0, t1]); setEdit(false); }}>Save</button>
-            <button className="btn sm ghost" onClick={() => setEdit(false)}>Cancel</button>
-          </>
-        ) : (
-          <button className="rg-link" onClick={() => { setT0(slots[0]); setT1(slots[1]); setEdit(true); }}>Default times every day: <b>{slots[0]}</b> and <b>{slots[1]}</b> · change</button>
-        )}
-      </div>
+      <div className="rg-sticky"><PageBar c={c} page={page} onPage={setPage} /></div>
+      {pageCfg && times ? (
+        <div className="rs-defaults">
+          {edit ? (
+            <>
+              <span>Default times</span>
+              <input type="time" value={t0} onChange={(e) => setT0(e.target.value)} aria-label="First time" />
+              <input type="time" value={t1} onChange={(e) => setT1(e.target.value)} aria-label="Second time" />
+              <button className="btn sm primary" onClick={() => { void setTimes(pageCfg, [t0, t1]); setEdit(false); }}>Save</button>
+              <button className="btn sm ghost" onClick={() => setEdit(false)}>Cancel</button>
+            </>
+          ) : (
+            <button className="rg-link" onClick={() => { setT0(times[0]); setT1(times[1]); setEdit(true); }}>{pageCfg.name} default times every day: <b>{times[0]}</b> and <b>{times[1]}</b> · change</button>
+          )}
+        </div>
+      ) : (
+        <div className="rs-defaults"><span>All pages: each reel is marked with its page&apos;s colour. Pick a page to see its free times and add reels.</span></div>
+      )}
 
       {error && <p className="text-[13px] text-[var(--danger)] py-6">{error.message}</p>}
       {!data && !error && <div className="py-24 flex justify-center muted"><Spinner size={20} /></div>}
+      {data && <HandDue c={c} reels={reels} act={act} onOpen={(d) => setViewer({ ids: [d.id], id: d.id })} />}
 
       {data && (
         <div className="rs-days">
-          {days.map((day) => (
-            <section key={day} className="rs-day" data-today={day === today || undefined}>
-              <h2>{day === today ? "Today" : day === plusDays(today, 1) ? "Tomorrow" : DAY_LONG.format(new Date(`${day}T12:00:00Z`)).split(" ")[0]}<span>{DAY_FMT.format(new Date(`${day}T12:00:00Z`)).split(" ").slice(1).join(" ")}</span></h2>
-              {rows(day).map((r) => r.d ? (
-                <button key={r.d.id} className="rs-row" onClick={() => setViewer({ ids, id: r.d!.id })}>
-                  <span className="rs-time">{r.time}</span>
-                  {coverOf(r.d) ? <img src={coverOf(r.d)!} alt="" loading="lazy" /> : <span className="rs-noimg" />}
-                  <span className="rs-t">{r.d.title}<small>{r.d.post ? "With Instagram" : "Scheduled"}</small></span>
-                </button>
-              ) : r.at - now < PLAN_MIN_LEAD_MS ? (
-                <div key={r.time} className="rs-row empty passed"><span className="rs-time">{r.time}</span><span className="rs-t">Passed</span></div>
-              ) : (
-                <button key={r.time} className="rs-row empty" onClick={() => setPick({ day, time: r.time })}>
-                  <span className="rs-time">{r.time}</span><span className="rs-add">+</span><span className="rs-t">Free · add a reel</span>
-                </button>
-              ))}
-            </section>
-          ))}
+          {days.map((day) => {
+            const rs = rows(day);
+            return (
+              <section key={day} className="rs-day" data-today={day === today || undefined}>
+                <h2>{day === today ? "Today" : day === plusDays(today, 1) ? "Tomorrow" : DAY_LONG.format(new Date(`${day}T12:00:00Z`)).split(" ")[0]}<span>{DAY_FMT.format(new Date(`${day}T12:00:00Z`)).split(" ").slice(1).join(" ")}</span></h2>
+                {rs.length === 0 && <div className="rs-row empty passed"><span className="rs-t">Nothing scheduled</span></div>}
+                {rs.map((r) => r.d ? (
+                  <button key={`${r.d.id}@${r.p.id}`} className="rs-row" style={{ "--pc": r.p.color } as React.CSSProperties} onClick={() => setViewer({ ids, id: r.d!.id })}>
+                    <span className="rs-time">{r.time}</span>
+                    {coverOf(r.d) ? <img src={coverOf(r.d)!} alt="" loading="lazy" /> : <span className="rs-noimg" />}
+                    <span className="rs-t"><span className="rs-tt">{r.d.title}</span><small><i className="pg-dot" />{pageCfg ? "" : `${r.p.name} · `}{byHand(placementOn(r.d, r.p.id), r.p) ? "Post by hand" : placementOn(r.d, r.p.id).post ? "With Instagram" : "Scheduled"}</small></span>
+                  </button>
+                ) : r.at - now < PLAN_MIN_LEAD_MS ? (
+                  <div key={r.time} className="rs-row empty passed"><span className="rs-time">{r.time}</span><span className="rs-t">Passed</span></div>
+                ) : (
+                  <button key={r.time} className="rs-row empty" onClick={() => setPick({ day, time: r.time, page: r.p.id })}>
+                    <span className="rs-time">{r.time}</span><span className="rs-add">+</span><span className="rs-t">Free · add a reel</span>
+                  </button>
+                ))}
+              </section>
+            );
+          })}
         </div>
       )}
       {data && (
@@ -835,23 +1120,23 @@ function ScheduleView() {
       )}
 
       {pick && (
-        <SheetBox title={`${relDay(pick.day, now)}, ${pick.time}`} onClose={() => setPick(null)}>
+        <SheetBox title={`${pageOf(c, pick.page)?.name} · ${relDay(pick.day, now)}, ${pick.time}`} onClose={() => setPick(null)}>
           <p className="text-[13px] muted mb-3">Tap the reel that goes live then.</p>
-          {kept.length + review.length === 0 && <div className="media-empty">No kept reels waiting.</div>}
+          {kept.length + review.length === 0 && <div className="media-empty">No reels waiting for this page.</div>}
           {kept.length > 0 && <div className="sc-label">Kept</div>}
-          <div className="rs-pickgrid">{kept.map((d) => <PickTile key={d.id} d={d} onPick={async () => { const p = pick; setPick(null); if (await act(d, "plan", { day: p.day, time: p.time })) toast(`Scheduled ${when(romeAt(p.day, p.time))}.`, { ms: 2400 }); }} />)}</div>
+          <div className="rs-pickgrid">{kept.map((d) => <PickTile key={d.id} d={d} onPick={async () => { const p = pick; setPick(null); if (await act(d, "plan", { day: p.day, time: p.time, page: p.page })) toast(`Scheduled ${when(romeAt(p.day, p.time))}.`, { ms: 2400 }); }} />)}</div>
           {review.length > 0 && <div className="sc-label mt-3">Still to review</div>}
-          <div className="rs-pickgrid">{review.map((d) => <PickTile key={d.id} d={d} onPick={async () => { const p = pick; setPick(null); if (await act(d, "plan", { day: p.day, time: p.time })) toast(`Scheduled ${when(romeAt(p.day, p.time))}.`, { ms: 2400 }); }} />)}</div>
+          <div className="rs-pickgrid">{review.map((d) => <PickTile key={d.id} d={d} onPick={async () => { const p = pick; setPick(null); if (await act(d, "plan", { day: p.day, time: p.time, page: p.page })) toast(`Scheduled ${when(romeAt(p.day, p.time))}.`, { ms: 2400 }); }} />)}</div>
         </SheetBox>
       )}
 
       {viewer && (
-        <Viewer ids={viewer.ids} id={viewer.id} byId={byId} now={now} act={act}
+        <Viewer ids={viewer.ids} id={viewer.id} byId={byId} c={c} act={act}
           onMove={(id) => setViewer((v) => v && { ...v, id })} onClose={() => setViewer(null)}
-          onSchedule={(d) => setScheduling(d)} onForget={(d) => setConfirm(d)}
+          onSchedule={(d, p) => setScheduling({ d, page: p })} onForget={(d) => setConfirm(d)}
           onTrash={async (d) => { if (await act(d, "trash")) toast("Moved to Trash.", { ms: 6000, action: { label: "Undo", fn: () => { void act(d, "restore"); } } }); }} />
       )}
-      {scheduling && <ScheduleSheet items={[scheduling]} reels={reels} now={now} slots={slots} act={act} onClose={() => setScheduling(null)} />}
+      {scheduling && <ScheduleSheet items={[scheduling.d]} initPage={scheduling.page ?? page ?? undefined} reels={reels} c={c} act={act} onClose={() => setScheduling(null)} />}
       {confirm && (
         <Confirm title="Delete this reel forever?" body="It leaves Tradr Media for good. This can't be undone." action="Delete forever"
           onNo={() => setConfirm(null)} onYes={async () => { const d = confirm; setConfirm(null); if (await forget(d)) { setViewer(null); toast("Deleted forever.", { ms: 2000 }); } }} />

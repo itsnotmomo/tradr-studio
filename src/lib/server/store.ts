@@ -3,6 +3,7 @@ import { hashToObject, redis } from "./redis";
 import { LK } from "../langs";
 import { slotFromTime } from "../slots";
 import type { Inspo, Lang, PlanItem, Post, Settings, Variant } from "../types";
+import { pageIndex } from "../pages";
 import { NEWS_DESK_DEFAULTS, type NewsDesk, type NewsDraft, type NewsSuggestion } from "../news";
 
 // ---------------------------------------------------------------------------
@@ -46,6 +47,11 @@ redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
 local nr = redis.call('HINCRBY', KEYS[2], ARGV[1], 1)
 if ARGV[4] == '1' then redis.call('SADD', KEYS[3], ARGV[1]) else redis.call('SREM', KEYS[3], ARGV[1]) end
 if ARGV[5] ~= '' then redis.call('ZADD', KEYS[4], ARGV[5], ARGV[1]) else redis.call('ZREM', KEYS[4], ARGV[1]) end
+-- Three pages (#380): the same for each page placement (member "id@page"): ARGV[6..] = member, slot time or '', queued 0/1.
+for i = 6, #ARGV, 3 do
+  if ARGV[i + 1] ~= '' then redis.call('ZADD', KEYS[5], ARGV[i + 1], ARGV[i]) else redis.call('ZREM', KEYS[5], ARGV[i]) end
+  if ARGV[i + 2] == '1' then redis.call('SADD', KEYS[6], ARGV[i]) else redis.call('SREM', KEYS[6], ARGV[i]) end
+end
 return nr`;
 
 /** Sets the marker for one draft to what a full read saw, only if the draft hasn't changed since (same rev). */
@@ -56,7 +62,7 @@ if ARGV[3] == '1' then redis.call('SADD', KEYS[2], ARGV[1]) else redis.call('SRE
 return 1`;
 
 type Coll = "posts" | "inspo" | "plans" | "kv" | "news" | "newsq";
-const K = { due: "due", inflight: "inflight", newsQueued: "news:queued", reelsPlan: "reels:plan" };
+const K = { due: "due", inflight: "inflight", newsQueued: "news:queued", reelsPlan: "reels:plan", pagePlan: "reels:plan:pages", pageQueued: "news:pagequeued" };
 
 export class ConflictError extends Error {}
 export class NotFoundError extends Error {}
@@ -105,7 +111,8 @@ async function cas(coll: Coll, id: string, expectedRev: number, doc: { rev?: num
     const nd = body as Partial<NewsDraft>;
     const queued = nd.post?.state === "queued" ? "1" : "0";
     const planned = nd.plan && !nd.post && nd.status !== "rejected" ? String(nd.plan.at) : "";
-    const r = await redis().eval(NEWS_CAS, [coll, coll + ":rev", K.newsQueued, K.reelsPlan], [id, String(expectedRev), JSON.stringify(body), queued, planned]);
+    const pages = pageIndex(id, nd).flatMap((x) => [x.member, x.at, x.queued ? "1" : "0"]);
+    const r = await redis().eval(NEWS_CAS, [coll, coll + ":rev", K.newsQueued, K.reelsPlan, K.pagePlan, K.pageQueued], [id, String(expectedRev), JSON.stringify(body), queued, planned, ...pages]);
     if (Number(r) === -1) throw new ConflictError(`${coll}/${id} changed`);
     return Number(r);
   }
@@ -266,10 +273,22 @@ export const mutateNews = (id: string, fn: (d: NewsDraft) => NewsDraft | void) =
     return out;
   });
 export async function deleteNews(id: string) {
+  const cur = await getNews(id);
   await redis().eval(DEL, ["news", "news:rev", K.due, K.inflight], [id]);
   await redis().srem(K.newsQueued, id);
   await redis().zrem(K.reelsPlan, id);
+  for (const x of pageIndex(id, cur ?? {})) { await redis().zrem(K.pagePlan, x.member); await redis().srem(K.pageQueued, x.member); }
 }
+
+// Three pages (#380): a reel planned on a page other than @tradr__app sits in its own small sorted set, member "id@page",
+// so the legacy set and everything reading it stay exactly as they were.
+/** Page placements whose slot is between `from` and `until` (ms): a few bytes. */
+export const plannedPageMembers = async (until: number, from = 0) =>
+  ((await redis().zrange(K.pagePlan, from, until, { byScore: true })) as string[]).map(String);
+/** Every planned page placement (read only when a page's default times change). */
+export const allPlannedPageMembers = async () => ((await redis().zrange(K.pagePlan, 0, -1)) as string[]).map(String);
+/** Page placements waiting for the poster. */
+export const queuedPageMembers = async () => ((await redis().smembers(K.pageQueued)) as string[]).map(String);
 
 /** Planned reels whose slot is before `until` (ms): a few bytes, read by the poster every 30 s. */
 export const plannedReelIds = async (until: number) => ((await redis().zrange(K.reelsPlan, 0, until, { byScore: true })) as string[]).map(String);

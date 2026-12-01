@@ -6,8 +6,16 @@
 // scheduled post: it shows on the phone under Profile → ☰ → Scheduled content, where the music is added.
 // X: no API keys, so the tweet is posted from x.com in the same browser.
 // Both run in a dedicated Chrome profile (PROFILE below) that is signed in to @tradr__app and @tradr_app once.
+// Three pages (1 Dec 2026, #380): every OTHER Instagram page (range.fx, Tradr Social…) has its OWN Chrome profile
+// (PROFILE-<pageId>), signed in once to that page only. One profile = one account: nothing is ever switched, so a reel
+// can't go out under the wrong account by a mis-click. As a second lock, before every hand-over the signed-in handle is
+// read from Instagram and compared with the page's handle; a page that isn't signed in (or is the wrong account) is
+// never posted to: its reels stay "Post by hand". @tradr__app and X keep working exactly as before on PROFILE.
 //
-//   npx tsx --env-file=.env.local --conditions=react-server scripts/news/poster.ts login        sign in once
+//   npx tsx --env-file=.env.local --conditions=react-server scripts/news/poster.ts login        sign in once (@tradr__app and X)
+//   ... poster.ts login <pageId>      sign in a OTHER page (range_fx, tradr_social…) in its own Chrome profile, then check it
+//   ... poster.ts check <pageId>      is that page's profile signed in as its handle? (records "ready" on the page)
+//   ... poster.ts pagedry <draftId> <pageId> [igAt ms]   dry run for a page's reel (same checks, never schedules)
 //   npx tsx --env-file=.env.local --conditions=react-server scripts/news/poster.ts run          keep working the queue
 //   npx tsx --env-file=.env.local --conditions=react-server scripts/news/poster.ts once <id>   one draft, now
 //   npx tsx --env-file=.env.local --conditions=react-server scripts/news/poster.ts xdry <id>     X test: fill, attach, discard
@@ -22,7 +30,8 @@ import os from "node:os";
 import path from "node:path";
 import { chromium, type BrowserContext, type Locator, type Page, type Response } from "playwright-core";
 import { noteSara } from "./office-note";
-import { getNews, getNewsDesk, listNews, mutateNews, plannedReelIds, queuedNewsIds, syncQueuedNews } from "../../src/lib/server/store";
+import { getNews, getNewsDesk, listNews, mutateNews, mutateNewsDesk, plannedPageMembers, plannedReelIds, queuedNewsIds, queuedPageMembers, syncQueuedNews } from "../../src/lib/server/store";
+import { LEGACY_PAGE, cleanHandle, pageReady, pagesOf, placementOn, splitMember } from "../../src/lib/pages";
 import { RELEASE_LEAD_MS } from "../../src/lib/reels";
 import { sendNtfy } from "../../src/lib/server/notify";
 import { endSlideOf, isReel, type NewsDraft } from "../../src/lib/news";
@@ -35,9 +44,13 @@ const TZ = "Europe/Rome";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), ...a);
 
-async function browser(): Promise<BrowserContext> {
-  await mkdir(PROFILE, { recursive: true });
-  return chromium.launchPersistentContext(PROFILE, {
+/** The Chrome profile folder of a page: @tradr__app keeps PROFILE (as always); every other page has its own. */
+export const profileFor = (pageId: string = LEGACY_PAGE) =>
+  pageId === LEGACY_PAGE ? PROFILE : process.env[`POSTER_PROFILE_${pageId.toUpperCase()}`] || `${PROFILE}-${pageId}`;
+
+async function browser(profile: string = PROFILE): Promise<BrowserContext> {
+  await mkdir(profile, { recursive: true });
+  return chromium.launchPersistentContext(profile, {
     channel: "chrome",
     headless: false,
     timezoneId: TZ,
@@ -123,13 +136,40 @@ async function igSignedIn(page: Page) {
   return page.locator(`img[alt="${IG_HANDLE}'s profile picture"]`).first().isVisible().catch(() => false);
 }
 
+/** The Instagram handle this browser is signed in as (the nav's own profile picture says it), or null if signed out. */
+async function igSignedInAs(page: Page): Promise<string | null> {
+  await page.goto("https://www.instagram.com/", { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(4000);
+  await dismiss(page);
+  const img = page.locator(`img[alt$="'s profile picture"]`).first();
+  if (!(await img.isVisible().catch(() => false))) return null;
+  return ((await img.getAttribute("alt").catch(() => "")) ?? "").replace(/'s profile picture$/, "").trim() || null;
+}
+
+/** The hard stop before any hand-over to another page: signed in, and as exactly that page's handle. Returns the reason
+ *  it must NOT go ahead (a message), or null when the signed-in handle matches. */
+export function accountProblem(signedAs: string | null, wanted: string, label: string): string | null {
+  if (!wanted) return `${label} has no Instagram handle yet (Settings → Pages).`;
+  if (!signedAs) return `Instagram isn't signed in for ${label} in its own Chrome profile. Run: poster.ts login ${label}`;
+  if (signedAs.toLowerCase() !== cleanHandle(wanted).toLowerCase()) return `Wrong account: that Chrome profile is signed in as @${signedAs}, not @${cleanHandle(wanted)} (${label}). Nothing was posted.`;
+  return null;
+}
+
+/** A refusal because of the account (not signed in / wrong account): the page goes back to "Post by hand". */
+class AccountError extends Error {}
+
 /** Instagram refuses anything under 20 minutes ahead; leave a minute for the form. */
 const IG_MIN_MS = 21 * 60e3;
 
 /** Schedules the carousel on @tradr__app in Instagram's own scheduler. `dry` stops before the Schedule click. */
-async function scheduleInstagram(page: Page, d: NewsDraft, slides: string[], igAt: number, dry = false) {
+async function scheduleInstagram(page: Page, d: NewsDraft, slides: string[], igAt: number, dry = false, target?: { id: string; handle: string }) {
   if (igAt - Date.now() < IG_MIN_MS) throw new Error("The Instagram time is now less than 20 minutes away (Instagram's minimum). Press Post again and pick a later time.");
-  if (!(await igSignedIn(page))) throw new Error(`Instagram isn't signed in as @${IG_HANDLE} in the poster's Chrome. Run the login step.`);
+  // @tradr__app (no target): exactly as always. Another page: the signed-in handle must be that page's, or nothing happens.
+  const handle = target ? cleanHandle(target.handle) : IG_HANDLE;
+  if (target) {
+    const bad = accountProblem(await igSignedInAs(page), target.handle, target.id);
+    if (bad) throw new AccountError(bad);
+  } else if (!(await igSignedIn(page))) throw new Error(`Instagram isn't signed in as @${IG_HANDLE} in the poster's Chrome. Run the login step.`);
   // Create → Post (the menu toggles; click again if the item isn't there).
   for (let i = 0; i < 3; i++) {
     await page.locator('svg[aria-label="New post"]').first().click();
@@ -156,7 +196,7 @@ async function scheduleInstagram(page: Page, d: NewsDraft, slides: string[], igA
   const box = page.locator('[role="dialog"] [role="textbox"][aria-label*="caption" i]').first();
   await box.waitFor({ timeout: 20000 });
   const acct = await page.locator('[role="dialog"]').last().innerText();
-  if (!acct.includes(IG_HANDLE)) throw new Error(`The Create dialog isn't on @${IG_HANDLE}.`);
+  if (!acct.includes(handle)) throw new (target ? AccountError : Error)(`The Create dialog isn't on @${handle}.`);
 
   // Schedule content: on first.
   const sw = page.locator('[role="dialog"] input[role="switch"]');
@@ -182,11 +222,11 @@ async function scheduleInstagram(page: Page, d: NewsDraft, slides: string[], igA
   await box.click();
   await typeLines(page, d.caption);
   await sleep(800);
-  await page.locator('[role="dialog"]').getByText(IG_HANDLE, { exact: true }).first().click().catch(() => {}); // closes a hashtag list
+  await page.locator('[role="dialog"]').getByText(handle, { exact: true }).first().click().catch(() => {}); // closes a hashtag list
   if (lines(await box.innerText()) !== lines(d.caption)) throw new Error("The caption didn't come out exactly as written in Instagram's box.");
 
-  // Collaborator, only for the day's collab post.
-  if (d.collab?.handle) {
+  // Collaborator, only for the day's collab post (@tradr__app's).
+  if (!target && d.collab?.handle) {
     const c = page.locator('[role="dialog"] input[aria-label="Add collaborators"]').first();
     await c.click();
     await c.pressSequentially(d.collab.handle, { delay: 60 });
@@ -489,6 +529,60 @@ async function work(ctx: BrowserContext, id: string) {
   }
 }
 
+/** Three pages (#380): hands one reel to Instagram's scheduler on a page other than @tradr__app, in that page's own
+ *  Chrome profile, after the signed-in handle was checked. Instagram only (no tweet). Nothing for @tradr__app goes through here. */
+async function workPage(ctx: BrowserContext, id: string, pid: string) {
+  const d0 = await getNews(id);
+  const page0 = pagesOf(await getNewsDesk()).find((x) => x.id === pid);
+  if (!d0 || !page0 || pid === LEGACY_PAGE) return;
+  const pl0 = placementOn(d0, pid);
+  if (pl0.post?.state !== "queued") return;
+  const set = (patch: Partial<NonNullable<NewsDraft["post"]>>, what?: string) =>
+    mutateNews(id, (x) => {
+      const pl = x.pages?.[pid];
+      if (!pl?.post) return;
+      Object.assign(pl.post, patch, { updatedAt: Date.now() });
+      if (what) x.history.push({ at: Date.now(), what: `${page0.name}: ${what}` });
+    });
+  await set({ state: "running", error: null });
+  const page = ctx.pages()[0] ?? (await ctx.newPage());
+  try {
+    const slides = await files(d0);
+    const d = (await getNews(id))!;
+    const igAt = placementOn(d, pid).post!.igAt;
+    log(id, `instagram (${pid}): scheduling for`, new Date(igAt).toISOString());
+    await scheduleInstagram(page, d, slides, igAt, false, { id: pid, handle: page0.handle });
+    await set({ igScheduledAt: Date.now(), state: "done" }, `Instagram scheduled for ${new Date(igAt).toISOString()}`);
+    await sendNtfy(`Reel scheduled · ${page0.name}`, `${d.title}\nInstagram goes live ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, dateStyle: "medium", timeStyle: "short" }).format(igAt)} (Rome) on @${cleanHandle(page0.handle)}.`, `/reels?id=${id}`).catch(() => {});
+    log(id, `${pid}: done`);
+  } catch (e) {
+    const msg = (e as Error).message.split("\n")[0].slice(0, 400);
+    log(id, `${pid}: failed:`, msg);
+    await page.screenshot({ path: path.join(os.tmpdir(), "tradr-poster", `${id}-${pid}-fail.png`) }).catch(() => {});
+    await set({ state: "failed", error: msg }, `Post failed: ${msg}`);
+    if (e instanceof AccountError) {
+      // Not signed in / wrong account: this page is no longer "ready", so its reels show "Post by hand" until it is checked again.
+      await mutateNewsDesk((dk) => { const pg = dk.pages?.find((x) => x.id === pid); if (pg) pg.ready = null; }).catch(() => {});
+    }
+    await sendNtfy(`Reel post failed · ${page0.name}`, `${d0.title}: ${msg}\nPost it by hand (open the reel in Tradr Media, Download, Copy caption).`, `/reels?id=${id}`).catch(() => {});
+  }
+}
+
+/** A page's own login check: is its Chrome profile signed in as the page's handle? Records "ready" on the page (or clears it). */
+async function checkPage(pid: string) {
+  const pg = pagesOf(await getNewsDesk()).find((x) => x.id === pid);
+  if (!pg || pid === LEGACY_PAGE) throw new Error(`Unknown page "${pid}" (or it is @tradr__app, which uses the normal login).`);
+  if (!pg.handle) throw new Error(`${pg.name} has no Instagram handle yet. Add it in Tradr Media → Settings → Pages first.`);
+  const ctx = await browser(profileFor(pid));
+  try {
+    const p = ctx.pages()[0] ?? (await ctx.newPage());
+    const who = await igSignedInAs(p);
+    const bad = accountProblem(who, pg.handle, pid);
+    await mutateNewsDesk((dk) => { const x = dk.pages?.find((y) => y.id === pid); if (x) x.ready = bad ? null : { at: Date.now(), handle: cleanHandle(pg.handle) }; });
+    console.log(JSON.stringify({ page: pid, handle: pg.handle, signedInAs: who, ready: !bad, problem: bad }));
+  } finally { await ctx.close(); }
+}
+
 /** Waits (up to 10 min) while another Chrome has the profile open (the poster working the queue), so the daily check
  *  never fights it for the profile. */
 async function waitForProfile() {
@@ -537,12 +631,56 @@ async function releasePlanned(dry = false) {
   return out;
 }
 
+/** Three pages (#380): the same hand-over for a reel planned on another page, RELEASE_LEAD_MS before its slot, but only
+ *  when that page is set up and signed in ("ready"). Otherwise it is left alone: the reel shows "Post by hand" in
+ *  Tradr Media. Reads only the small "reels:plan:pages" set. Returns what was released ("id@page"); dry = what would be. */
+async function releasePlannedPages(dry = false, lead = RELEASE_LEAD_MS) {
+  const now = Date.now();
+  const members = await plannedPageMembers(now + lead);
+  if (!members.length) return { released: [] as string[], byHand: [] as string[] };
+  const pages = pagesOf(await getNewsDesk());
+  const released: string[] = [], byHand: string[] = [];
+  for (const m of members) {
+    const [id, pid] = splitMember(m);
+    const page = pages.find((x) => x.id === pid);
+    if (!page || pid === LEGACY_PAGE || !pageReady(page)) { byHand.push(m); continue; }
+    if (dry) { released.push(m); continue; }
+    await mutateNews(id, (d) => {
+      const pl = d.pages?.[pid];
+      if (!pl?.plan || pl.post || d.status === "rejected" || d.trashedAt) return;
+      const t = Date.now();
+      if (pl.plan.at - t < IG_MIN_MS + 5 * 60e3) {
+        d.history.push({ at: t, what: `${page.name}: missed its slot (${pl.plan.day} ${pl.plan.time}): the poster wasn't running in time. Off the schedule.` });
+        pl.plan = null;
+        return;
+      }
+      pl.post = { state: "queued", requestedAt: t, igAt: pl.plan.at, igScheduledAt: null, tweetUrl: null, error: null, updatedAt: t };
+      d.history.push({ at: t, what: `${page.name}: released from the planner (${pl.plan.day} ${pl.plan.time})` });
+    }).then(() => released.push(m), (e) => log(id, `${pid}: release failed:`, (e as Error).message));
+  }
+  if (released.length && !dry) log(`poster: released ${released.length} page reel${released.length === 1 ? "" : "s"} (${released.join(", ")})`);
+  return { released, byHand };
+}
+
 /** Upstash bandwidth (25 Nov 2026): every 30 s the poster reads only the small "news:queued" marker. It reads every
  *  draft at start-up, when the marker says something is queued, and as a safety net every 30 minutes. */
 const FULL_READ_EVERY = 30 * 60e3;
 
 async function main() {
   const [cmd, arg] = process.argv.slice(2);
+  if (cmd === "login" && arg && arg !== LEGACY_PAGE) {
+    // Another page: its own Chrome profile, Instagram only. After the window is closed the profile is checked.
+    const pg = pagesOf(await getNewsDesk()).find((x) => x.id === arg);
+    if (!pg) throw new Error(`Unknown page "${arg}". Pages: ${pagesOf(await getNewsDesk()).map((x) => x.id).join(", ")}`);
+    if (!pg.handle) throw new Error(`${pg.name} has no Instagram handle yet. Add it in Tradr Media → Settings → Pages first.`);
+    const ctx = await browser(profileFor(arg));
+    const ig = ctx.pages()[0] ?? (await ctx.newPage());
+    await ig.goto("https://www.instagram.com/accounts/login/");
+    console.log(`Sign in to Instagram as @${cleanHandle(pg.handle)} (${pg.name}) in this window, then close it. Only that account, in this window.`);
+    await new Promise<void>((r) => ctx.on("close", () => r()));
+    await checkPage(arg);
+    return;
+  }
   if (cmd === "login") {
     const ctx = await browser();
     const ig = ctx.pages()[0] ?? (await ctx.newPage());
@@ -551,6 +689,25 @@ async function main() {
     await x.goto("https://x.com/login");
     console.log(`Sign in to Instagram as @${IG_HANDLE} and to X as @${X_HANDLE} in this window, then close it.`);
     await new Promise<void>((r) => ctx.on("close", () => r()));
+    return;
+  }
+  if (cmd === "check" && arg) { await checkPage(arg); return; }
+  if (cmd === "pagedry") {
+    // Dry run for a reel on another page (#380): the sign-in and handle checks, then Instagram's scheduler is filled and
+    // closed WITHOUT scheduling. Refuses (exit 1) when the page isn't signed in or the handle doesn't match.
+    const pid = process.argv[4];
+    if (!arg || !pid) throw new Error("usage: poster.ts pagedry <draftId> <pageId> [igAt ms]");
+    const d = await getNews(arg);
+    const pg = pagesOf(await getNewsDesk()).find((x) => x.id === pid);
+    if (!d || !pg || pid === LEGACY_PAGE) throw new Error("No such draft, or unknown page.");
+    const igAt = Number(process.argv[5] || placementOn(d, pid).plan?.at || Date.now() + 24 * 3600e3);
+    const ctx = await browser(profileFor(pid));
+    try {
+      const p = ctx.pages()[0] ?? (await ctx.newPage());
+      await scheduleInstagram(p, d, await files(d), igAt, true, { id: pid, handle: pg.handle });
+      console.log(JSON.stringify({ ok: true, page: pid, igAt }));
+    } catch (e) { console.log(JSON.stringify({ ok: false, page: pid, refused: (e as Error).message })); process.exitCode = 1; }
+    finally { await ctx.close(); }
     return;
   }
   if (cmd === "check") {
@@ -626,10 +783,21 @@ async function main() {
     const lead = process.argv[3] ? Number(process.argv[3]) : RELEASE_LEAD_MS;
     const all = await plannedReelIds(Date.now() + lead);
     for (const id of all) { const d = await getNews(id); console.log(JSON.stringify({ id, title: d?.title, plan: d?.plan, post: d?.post ?? null, releaseNow: ids.includes(id) })); }
+    // Three pages (#380): what it would do with each page's reels (hand over, or leave to be posted by hand).
+    const pr = await releasePlannedPages(true, lead);
+    for (const m of [...pr.released, ...pr.byHand]) {
+      const [id, pid] = splitMember(m); const d = await getNews(id);
+      console.log(JSON.stringify({ id, page: pid, title: d?.title, plan: d?.pages?.[pid]?.plan ?? null, action: pr.released.includes(m) ? "hand over to Instagram" : "leave: post by hand (page not signed in)" }));
+    }
+    return;
+  }
+  if (cmd === "once" && arg && process.argv[4]) {
+    const ctx = await browser(profileFor(process.argv[4]));
+    try { await workPage(ctx, arg, process.argv[4]); } finally { await ctx.close(); }
     return;
   }
   if (cmd === "once") {
-    if (!arg) throw new Error("usage: poster.ts once <draftId>");
+    if (!arg) throw new Error("usage: poster.ts once <draftId> [pageId]");
     const ctx = await browser();
     try { await work(ctx, arg); } finally { await ctx.close(); }
     return;
@@ -640,12 +808,22 @@ async function main() {
     for (;;) {
       try {
         await releasePlanned().catch((e) => log("planner release error:", (e as Error).message));
+        const rel = await releasePlannedPages().catch((e) => { log("page release error:", (e as Error).message); return { released: [] as string[], byHand: [] as string[] }; });
         const full = Date.now() - lastFull >= FULL_READ_EVERY || (await queuedNewsIds()).length > 0;
         const q = full ? await queued() : [];
+        // Page jobs: what was just released, plus (start-up and every 30 minutes) anything still waiting from before.
+        const jobs = new Set<string>(rel.released);
+        if (full) for (const m of await queuedPageMembers().catch(() => [] as string[])) jobs.add(m);
         if (full) lastFull = Date.now();
         if (q.length) {
           const ctx = await browser();
           try { for (const d of q) await work(ctx, d.id); } finally { await ctx.close(); }
+        }
+        const byPage = new Map<string, string[]>();
+        for (const m of jobs) { const [id, pid] = splitMember(m); byPage.set(pid, [...(byPage.get(pid) ?? []), id]); }
+        for (const [pid, ids] of byPage) {
+          const ctx = await browser(profileFor(pid));
+          try { for (const id of ids) await workPage(ctx, id, pid); } finally { await ctx.close(); }
         }
       } catch (e) {
         log("poster loop error:", (e as Error).message);
@@ -653,7 +831,7 @@ async function main() {
       await sleep(30_000);
     }
   }
-  console.log("commands: login | check | once <draftId> | dry <draftId> [igAt] | xdry <draftId> | xcheck | plandry [leadMs] | run");
+  console.log("commands: login [pageId] | check [pageId] | pagedry <draftId> <pageId> | once <draftId> [pageId] | dry <draftId> [igAt] | xdry <draftId> | xcheck | plandry [leadMs] | run");
 }
 
 main().then(() => { if (process.argv[2] !== "run") process.exit(process.exitCode ?? 0); }, (e) => { console.error(e); process.exit(1); });

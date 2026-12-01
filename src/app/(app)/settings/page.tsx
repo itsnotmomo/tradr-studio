@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Icon } from "@/components/icons";
+import { PagesSettings } from "@/components/media/pages-settings";
 import { ErrorBox, PageHeader, Spinner, Warn, n } from "@/components/ui";
 import { ConfirmButton } from "@/components/publish";
 import { useToast } from "@/components/toast";
@@ -34,6 +35,7 @@ function Settings_() {
     <div className="max-w-[1200px] pb-16">
       <PageHeader title="Settings" />
       <div className="px-4 md:px-6 flex flex-col gap-6">
+        <PagesSettings />
         <Archived />
         <Accounts data={data} />
         <section>
