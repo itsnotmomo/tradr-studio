@@ -16,7 +16,7 @@ export const PAGE_COLORS = ["#16a34a", "#ea7a0c", "#7c5cf0", "#e11d74", "#0891b2
 export const DEFAULT_PAGES: ReelPage[] = [
   { id: "tradr_app", name: "Tradr App", handle: "tradr__app", color: PAGE_COLORS[0], times: DEFAULT_TIMES },
   { id: "range_fx", name: "range.fx", handle: "range.fx", color: PAGE_COLORS[1], times: DEFAULT_TIMES },
-  { id: "tradr_social", name: "Tradr Social", handle: "", color: PAGE_COLORS[2], times: DEFAULT_TIMES },
+  { id: "tradr_social", name: "Tradr News", handle: "tradrnews", color: PAGE_COLORS[2], times: DEFAULT_TIMES },
 ];
 
 /** The pages in order; @tradr__app is always there. */
