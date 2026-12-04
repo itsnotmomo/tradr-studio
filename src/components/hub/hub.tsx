@@ -130,7 +130,8 @@ function Slot({ list, type, now, onOpen }: { list: G[]; type: TypeId; now: numbe
   const today = romeDay(now);
   const upcoming = list.filter((g) => g.state === "scheduled" && g.at != null).sort((a, b) => a.at! - b.at!);
   const todays = upcoming.filter((g) => romeDay(g.at!) === today);
-  const next = upcoming.find((g) => romeDay(g.at!) !== today);
+  const next = upcoming.find((g) => romeDay(g.at!) !== today && g.at! > now);
+  const late = upcoming.filter((g) => g.at! < now && romeDay(g.at!) !== today);
   return (
     <section className="hb-slot" aria-label="Current slot">
       <div className="hb-slot-h">Today</div>
@@ -147,6 +148,9 @@ function Slot({ list, type, now, onOpen }: { list: G[]; type: TypeId; now: numbe
         </div>
       ) : (
         <div className="hb-slot-none">Nothing scheduled{list.length ? "" : ` · no ${TYPE_ONE[type]} yet`}</div>
+      )}
+      {late.length > 0 && (
+        <button className="hb-slot-next" onClick={() => onOpen(late[0].id)}>{late.length === 1 ? "1 is" : `${late.length} are`} past their time: {late[0].title}. Mark it posted or unschedule it.</button>
       )}
       {next && (
         <button className="hb-slot-next" onClick={() => onOpen(next.id)}>Next: {relDay(romeDay(next.at!), now)}, {timeOf(next.at!)} · {next.title}</button>
