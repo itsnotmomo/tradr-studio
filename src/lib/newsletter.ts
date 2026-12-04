@@ -3,7 +3,8 @@
 //   Thursday email: drafted Wednesday 21:00 Rome (me.tradr.thursday-email), sent Thursday 10:00 Rome.
 // His Approve in Tradr Media is his OK to send that exact email: it schedules the Resend broadcast for its send time.
 // Without his Approve nothing is sent: at send time the draft stays a Draft and his phone gets one push.
-// What happens to a draft he didn't approve in time is NOT decided yet: nothing here sends late or skips on its own.
+// A draft not approved by its send time stays a Draft and is never scheduled or sent late: that week is skipped
+// (Mohamed, 4 Dec 2026).
 import { addDays, parseYmd, ymd, zonedToUtc, utcToZoned } from "./time";
 
 export type NewsletterType = "monday" | "thursday";

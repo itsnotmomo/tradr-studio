@@ -90,7 +90,7 @@ function emailNote(it: MediaItem): string | null {
   if (!isNewsletter(it.type) || !it.broadcastId || !it.sendAt) return null;
   const when = `${ROME_DT.format(it.sendAt)} Rome`;
   if (it.state === "scheduled") return `Approved. Resend sends it ${when} to ${it.audience ?? "All contacts"}. Unschedule before then to stop it.`;
-  if (it.state === "draft" && it.missedAt) return `Not approved by ${when}: nothing was sent. It stays a draft.`;
+  if (it.state === "draft" && it.missedAt) return `Not approved by ${when}: nothing was sent. Too late for this week: it stays a draft.`;
   if (it.state === "draft") return `Waiting for your Approve. Approve = send this exact email ${when}${it.test ? " (test audience only)" : " to All contacts"}. Without it, nothing is sent.`;
   return null;
 }

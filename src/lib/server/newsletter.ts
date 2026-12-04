@@ -10,7 +10,8 @@ import "server-only";
 //                again → Draft.
 // The job (tick, every minute around the send times) only reads: a scheduled email that Resend has sent → Posted;
 // a draft whose send time passed → stays a Draft, his phone gets ONE push "<name> not approved: nothing sent".
-// Nothing here ever sends late, skips, or sends without his Approve (what to do with a late draft is his, not decided).
+// Nothing here ever sends without his Approve. A draft not approved by its send time stays a Draft and is never
+// scheduled or sent late: that week is skipped (Mohamed, 4 Dec 2026).
 //
 // "All contacts" (what he picks by hand in Resend) can't be chosen through Resend's API (it needs a segment id), so the
 // real audience is the segment ALL_SEGMENT, a copy of All contacts that this file keeps full: every contact is added
@@ -101,7 +102,7 @@ export async function approve(id: string, now = Date.now()): Promise<MediaItem> 
   const { it, b, type } = await checked(id);
   if (it.state !== "draft") throw new UserError(it.state === "scheduled" ? "Already approved and scheduled." : "Already sent.");
   if (it.missedAt || it.sendAt! <= now + 2 * 60e3) {
-    throw new UserError(`Its send time (${rome(it.sendAt!)} Rome) has passed. Nothing was sent. What happens to a late ${NEWSLETTER[type].name} isn't decided yet: ask Sara.`);
+    throw new UserError(`Too late for this week: it stays a draft. Its send time (${rome(it.sendAt!)} Rome) has passed and nothing was sent.`);
   }
   if (b.status !== "draft") throw new UserError(`In Resend it is "${b.status}", not a draft. Nothing was changed.`);
   if (!it.test && !isProd()) throw new UserError("Approve real emails on tradr-studio.vercel.app, not on a preview.");
