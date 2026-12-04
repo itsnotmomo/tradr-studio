@@ -78,11 +78,6 @@ function InspSheet({ it, page, type, req, onClose }: { it: Insp; page: HubPage; 
       <div className="hb-isheet-media">
         {it.images.map((im, k) => <img key={im.url + k} src={im.url} alt={`${k + 1}`} />)}
       </div>
-      {it.description && <p className="hb-isheet-d">{it.description}</p>}
-      <p className="hb-isheet-m">
-        {it.format}{it.likes != null ? ` · ♥ ${n(it.likes)}` : ""}{it.comments != null ? ` · 💬 ${n(it.comments)}` : ""}
-        {it.url && <> · <a href={it.url} target="_blank" rel="noreferrer" className="rg-link">Open on Instagram <Icon name="ext" size={12} /></a></>}
-      </p>
       {req && <p className="hb-isheet-req">Requested {new Date(req.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}: {REQUEST_LABEL[req.mode]}{req.note ? ` (“${req.note}”)` : ""}{req.status === "done" ? " · done" : ""}</p>}
       <div className="hb-ibtns">
         <button className="btn primary" disabled={!!busy} onClick={() => send("exact")}>{busy === "exact" ? <Spinner /> : REQUEST_LABEL.exact}</button>
@@ -95,6 +90,11 @@ function InspSheet({ it, page, type, req, onClose }: { it: Insp; page: HubPage; 
           <button className="btn primary" disabled={!note.trim() || !!busy} onClick={() => send("changes")}>{busy === "changes" ? <Spinner /> : "Send"}</button>
         </div>
       )}
+      {it.description && <p className="hb-isheet-d">{it.description}</p>}
+      <p className="hb-isheet-m">
+        {it.format}{it.likes != null ? ` · ♥ ${n(it.likes)}` : ""}{it.comments != null ? ` · 💬 ${n(it.comments)}` : ""}
+        {it.url && <> · <a href={it.url} target="_blank" rel="noreferrer" className="rg-link">Open on Instagram <Icon name="ext" size={12} /></a></>}
+      </p>
     </SheetBox>
   );
 }

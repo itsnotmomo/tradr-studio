@@ -751,3 +751,8 @@ dialog.sheet::backdrop { background: rgba(20, 20, 18, .35); }
 .hbv-state .hb-pill { font-size: 11.5px; padding: 5px 9px; }
 .hbv-note { margin-top: 8px; font-size: 13.5px; color: #fcd34d; line-height: 1.45; }
 .hbv .rv-top .rv-round:disabled { opacity: .35; }
+.hbv-stage.light .rv-count { color: #333; text-shadow: none; }
+.hb-isheet-media img { max-height: 46dvh; }
+@media (min-width: 640px) { .hb-isheet-media img { max-height: 56dvh; } }
+.hbv-slide { display: block; box-sizing: border-box; }
+.hbv-slide img, .hbv-slide video { display: block; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; border-radius: 0; }
