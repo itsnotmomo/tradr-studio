@@ -20,6 +20,16 @@ export type MediaItem = {
   cover?: ItemMedia | null;
   /** Email: the HTML, served by /api/hub/email/<id> (Blob serves .html as a download). */
   htmlUrl?: string | null;
+  /** Email drafted by a routine (#432.3/.4): its Resend broadcast. Approve schedules it; nothing else sends it. */
+  broadcastId?: string | null;
+  /** Email: when it goes out once approved (Monday or Thursday 10:00 Rome). */
+  sendAt?: number | null;
+  /** A test email (name starts "TEST "): only ever scheduled to the "Staging test: newsletter" audience. */
+  test?: boolean;
+  /** Email: its send time passed without his Approve. Nothing was sent; the one push went out at this time. */
+  missedAt?: number | null;
+  /** Email: who it was scheduled to ("All contacts" or the test audience), set on Approve. */
+  audience?: string | null;
   state: ItemState;
   /** When it is scheduled (state "scheduled"). */
   scheduledAt: number | null;

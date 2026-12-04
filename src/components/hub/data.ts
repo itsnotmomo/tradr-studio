@@ -11,6 +11,7 @@ import { endSlideOf, isReel, type NewsDesk, type NewsDraft } from "@/lib/news";
 import { LEGACY_PAGE, byHand, handedOver, liveAtOn, pagesOf, placementOn, placeState } from "@/lib/pages";
 import { pageById, HUB_PAGES, type HubPage, type HubPageId, type ItemState, type TypeId } from "@/lib/hub";
 import type { ItemMedia, MediaItem, MediaRequest } from "@/lib/items";
+import { isNewsletter } from "@/lib/newsletter";
 import type { Ctx } from "@/components/media/reels";
 
 export type Pitch = { id: string; text: string; url: string | null; status: "pitch" | "queued"; why: string; createdAt: number; chosen: boolean };
@@ -82,12 +83,24 @@ function fromNews(d: NewsDraft, page: HubPage, type: TypeId, desk: NewsDesk, now
   };
 }
 
+const ROME_DT = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** The line under a routine's newsletter (#432.3/.4): what Approve does, what's scheduled, or that nothing was sent. */
+function emailNote(it: MediaItem): string | null {
+  if (!isNewsletter(it.type) || !it.broadcastId || !it.sendAt) return null;
+  const when = `${ROME_DT.format(it.sendAt)} Rome`;
+  if (it.state === "scheduled") return `Approved. Resend sends it ${when} to ${it.audience ?? "All contacts"}. Unschedule before then to stop it.`;
+  if (it.state === "draft" && it.missedAt) return `Not approved by ${when}: nothing was sent. It stays a draft.`;
+  if (it.state === "draft") return `Waiting for your Approve. Approve = send this exact email ${when}${it.test ? " (test audience only)" : " to All contacts"}. Without it, nothing is sent.`;
+  return null;
+}
+
 function fromItem(it: MediaItem): G {
   const m0 = it.cover ?? it.media[0];
   return {
     key: `i:${it.id}`, kind: "item", id: it.id, page: it.page, type: it.type, title: it.title, text: it.text, preview: it.preview,
     media: it.media, cover: m0 ? (m0.kind === "image" ? m0.url : m0.poster ?? null) : null, state: it.state,
-    at: it.state === "scheduled" ? it.scheduledAt : it.state === "posted" ? it.postedAt : null, note: null,
+    at: it.state === "scheduled" ? it.scheduledAt : it.state === "posted" ? it.postedAt : null, note: emailNote(it),
     handed: false, markedByHand: it.state === "posted", createdAt: it.createdAt, item: it,
   };
 }
@@ -162,6 +175,17 @@ export function useActs() {
       return null;
     }
   }, [mutate, toast]);
+  const actEmail = useCallback(async (it: MediaItem, action: "approve" | "unschedule") => {
+    try {
+      const next = await api<MediaItem>(`/api/newsletter/${it.id}`, { method: "POST", body: { action } });
+      await mutate((x) => x && { ...x, items: x.items.map((y) => (y.id === it.id ? next : y)) }, { revalidate: false });
+      return next;
+    } catch (e) {
+      toast((e as Error).message, { tone: "error", ms: 6000 });
+      await mutate();
+      return null;
+    }
+  }, [mutate, toast]);
   const request = useCallback(async (body: { mode: string; note?: string; page: string; type: string; inspoId: string }) => {
     try {
       const r = await api<MediaRequest>("/api/requests", { method: "POST", body });
@@ -169,5 +193,5 @@ export function useActs() {
       return r;
     } catch (e) { toast((e as Error).message, { tone: "error" }); return null; }
   }, [mutate, toast]);
-  return { actNews, actItem, request };
+  return { actNews, actItem, actEmail, request };
 }

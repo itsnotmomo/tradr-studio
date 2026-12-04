@@ -18,7 +18,8 @@ import { api } from "@/lib/client/api";
 import { useToast } from "@/components/toast";
 import { Viewer } from "./viewer";
 import { Inspiration } from "./inspiration";
-import { dayTime, relDay, timeOf } from "./fmt";
+import { dayLabel, dayTime, relDay, timeOf } from "./fmt";
+import { NEWSLETTER, draftAtFor, isNewsletter, nextSendAt, sendDay, type NewsletterType } from "@/lib/newsletter";
 
 export function HubView({ pageId, type }: { pageId: string; type: TypeId }) {
   return <Suspense><Hub pageId={pageId} type={type} /></Suspense>;
@@ -89,6 +90,7 @@ function Hub({ pageId, type }: { pageId: string; type: TypeId }) {
             ))}
           </div>
 
+          {isNewsletter(type) && (filter === "all" || filter === "draft") && <Drafting type={type} list={all} now={now} />}
           {shown.length ? (
             <Grid list={shown} type={type} now={now} onOpen={open} />
           ) : (
@@ -159,6 +161,22 @@ function Slot({ list, type, now, onOpen }: { list: G[]; type: TypeId; now: numbe
         <button className="hb-slot-next" onClick={() => onOpen(next.id)}>Next: {relDay(romeDay(next.at!), now)}, {timeOf(next.at!)} · {next.title}</button>
       )}
     </section>
+  );
+}
+
+// ---------- Newsletters (#432.3/.4): the next email, before its routine has drafted it ----------
+
+function Drafting({ type, list, now }: { type: NewsletterType; list: G[]; now: number }) {
+  const next = nextSendAt(type, now);
+  if (list.some((g) => g.item?.sendAt === next && !g.item.test)) return null;
+  const cfg = NEWSLETTER[type];
+  const late = now >= draftAtFor(next) + 2 * 3600e3;
+  return (
+    <div className="hb-drafting" data-late={late || undefined}>
+      <span className="hb-pill" data-s="draft">{late ? "Not here yet" : `Being drafted ${cfg.draftLabel}`}</span>
+      <span className="hb-card-t">{cfg.name} · {dayLabel(sendDay(next))}</span>
+      <span className="hb-card-p">{late ? `The ${cfg.draftLabel} run hasn't brought it in yet. Sara is told if it failed.` : `It shows up here as a Draft by itself. Approve it and it goes out ${cfg.sendLabel} Rome.`}</span>
+    </div>
   );
 }
 

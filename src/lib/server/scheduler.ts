@@ -14,6 +14,7 @@ import { AUTO_PUBLISH } from "../features";
 import { runNotifications } from "./notify";
 import { noteRecovery } from "./watchdog";
 import { cleanupPostedVideos, sweepOrphanVideos } from "./videos";
+import { newsletterJob, newsletterWindow } from "./newsletter";
 import type { Lang } from "../types";
 
 const HEARTBEAT = "sched:last";
@@ -51,6 +52,11 @@ export async function tick() {
     // 2. Everything due now. Different accounts publish in parallel.
     const due = await dueVariants(now, 12);
     out.published = await Promise.all(due.map(([id, k]) => publishVariant(id, k)));
+  }
+
+  // Newsletters (#432.3/.4): around Monday and Thursday 10:00 Rome only (Posted once sent; one push if not approved).
+  if (newsletterWindow(now)) {
+    await newsletterJob(now).catch((e) => console.error("newsletter job failed", e));
   }
 
   // Reel videos: deleted 48 h after being marked Posted. Checked every 15 minutes.

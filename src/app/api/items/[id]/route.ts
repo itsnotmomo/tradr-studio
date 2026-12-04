@@ -1,5 +1,7 @@
 import { body, route } from "@/lib/server/api";
 import { mutateItem, UserError } from "@/lib/server/store";
+import { canTrash } from "@/lib/server/newsletter";
+import { isNewsletter } from "@/lib/newsletter";
 
 type Ctx = { params: Promise<{ id: string }> };
 type B = { action: "schedule" | "unschedule" | "markPosted" | "unmarkPosted" | "trash" | "restore"; at?: number };
@@ -12,6 +14,9 @@ export const POST = route<Ctx>(async (req, { params }) => {
   return mutateItem(id, (d) => {
     const now = Date.now();
     const log = (what: string) => (d.history ??= []).push({ at: now, what });
+    // A routine's newsletter (#432.3/.4) only moves through Approve / Unschedule (/api/newsletter/<id>), never by hand.
+    if (isNewsletter(d.type) && d.broadcastId && b.action !== "trash" && b.action !== "restore") throw new UserError("Use Approve or Unschedule for this email.");
+    if (b.action === "trash" && !canTrash(d)) throw new UserError("Unschedule it first, so Resend doesn't send it.");
     switch (b.action) {
       case "schedule": {
         const at = Math.round(Number(b.at) / 60e3) * 60e3;
