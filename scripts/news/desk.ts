@@ -16,6 +16,11 @@
 //   taste <taste.md>               save the taste file copy to Tradr Media and mark the feedback as learned
 //   notify "<title>" "<msg>" [path] push through ntfy (tap opens Tradr Media at <path>, default /news)
 //   weekly "<text>"                send the weekly "what I learned" push and stamp it (weekly-due tells if it's due)
+//   carousel <carousel.json>       #432.5: a carousel from finished slides (tradr__app dark carousels): no render, no end slide
+//   darkrefs [n]                   #432.5: reference posts for tradr__app dark carousels not remade yet (+ open requests first)
+//   reqdone <requestId> <draftId>  #432.5: an Inspiration request was made into that draft
+// Specs may carry (#432.5) "home": page id (tradr_social = tradr markets, tradr_app), "source": {name, handle?, url}
+// (clip reels), "ref": {handle, url, image?, how: exact|inspired, inspoId?, requestId?} (remakes).
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -25,6 +30,8 @@ import {
 } from "@/lib/server/store";
 import { sendNtfy } from "@/lib/server/notify";
 import type { EndOption, NewsDraft, NewsSlide } from "@/lib/news";
+import { listInspo, listPosts, listRequests, mutateRequest } from "@/lib/server/store";
+import { isHubPageId } from "@/lib/hub";
 import { renderEnds, renderSpec, type Spec } from "./render";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -32,6 +39,24 @@ const [cmd, ...args] = process.argv.slice(2);
 async function upload(file: string, key: string, type: string) {
   const r = await put(key, await readFile(file), { access: "public", contentType: type, addRandomSuffix: true });
   return r.url;
+}
+
+type Extras = { home?: string; source?: NewsDraft["source"]; ref?: NewsDraft["ref"]; noEnd?: boolean };
+/** #432.5: the page, clip source and reference a draft carries (checked, so a typo never files it on the wrong page). */
+function extras(raw: Extras) {
+  const out: Extras = {};
+  if (raw.home != null) { if (!isHubPageId(raw.home)) throw new Error(`home "${raw.home}" isn't a page id`); out.home = raw.home; }
+  if (raw.source) {
+    if (!raw.source.url || !raw.source.name) throw new Error("source needs name and url");
+    if (/instagram\.com/i.test(raw.source.url)) throw new Error("source must not be Instagram (#382)");
+    out.source = { name: String(raw.source.name).slice(0, 120), handle: raw.source.handle ? String(raw.source.handle).slice(0, 60) : undefined, url: raw.source.url };
+  }
+  if (raw.ref) {
+    if (!raw.ref.handle) throw new Error("ref needs a handle");
+    out.ref = { handle: String(raw.ref.handle).replace(/^@/, ""), url: raw.ref.url ?? null, image: raw.ref.image ?? null, how: raw.ref.how === "exact" ? "exact" : "inspired", inspoId: raw.ref.inspoId ?? null, requestId: raw.ref.requestId ?? null };
+  }
+  if (raw.noEnd) out.noEnd = true;
+  return out;
 }
 
 function check(spec: Spec) {
@@ -74,6 +99,7 @@ async function publish(specPath: string) {
     sources: spec.sources, photos: spec.photos, confirmed: spec.confirmed || [], reported: spec.reported || [],
     bestTime: extra.bestTime ? { at: bestAt, why: String(extra.bestTime.why || "").slice(0, 200) } : null,
     ...(extra.scout ? { scout: true } : {}),
+    ...extras(raw as Extras),
   };
   let draftId: string;
   if (existing) {
@@ -141,6 +167,8 @@ async function reel(jsonPath: string) {
     kind: "reel" as const, title: raw.title.trim(), tag: raw.tag || "", slides, caption: raw.caption.trim(), x: raw.x.trim(),
     sources: raw.sources, photos: raw.photos, confirmed: raw.confirmed || [], reported: raw.reported || [],
     bestTime: raw.bestTime ? { at: bestAt, why: String(raw.bestTime.why || "").slice(0, 200) } : null,
+    ...((raw as { scout?: boolean }).scout ? { scout: true } : {}),
+    ...extras(raw as Extras),
   };
   let draftId: string;
   if (existing) {
@@ -159,6 +187,85 @@ async function reel(jsonPath: string) {
   }
   await writeFile(jsonPath, JSON.stringify({ ...raw, draftId }, null, 2));
   console.log(JSON.stringify({ draftId, version, kind: "reel", duration }));
+}
+
+/** #432.5: a carousel from finished slides (no render, no news end slide), e.g. a tradr__app dark carousel.
+ *  carousel.json: {title, slides: ["slide-1.jpg", …] (1080x1350, next to the json), caption, x, home, ref?, sources?,
+ *  bestTime?, scout?, draftId?}. With ref.requestId, that Inspiration request is marked done with this draft. */
+async function carousel(jsonPath: string) {
+  const dir = path.dirname(path.resolve(jsonPath));
+  const raw = JSON.parse(await readFile(jsonPath, "utf8")) as Extras & { title: string; slides: string[]; caption: string; x?: string; tag?: string; sources?: NewsDraft["sources"]; bestTime?: { at: string | number; why?: string }; scout?: boolean; draftId?: string };
+  const errs: string[] = [];
+  if (!raw.title?.trim()) errs.push("title");
+  if (!Array.isArray(raw.slides) || raw.slides.length < 1 || raw.slides.length > 20) errs.push("1-20 slides");
+  if (!raw.caption?.trim()) errs.push("caption");
+  if (!raw.home) errs.push("home");
+  if (raw.x && raw.x.length > 280) errs.push(`X text is ${raw.x.length} characters (max 280)`);
+  if (/\bsignals?\b/i.test(raw.caption + " " + (raw.x || ""))) errs.push('never the word "signal"');
+  if (errs.length) throw new Error("Carousel spec incomplete: " + errs.join("; "));
+  const ex = extras({ ...raw, noEnd: true });
+  const existing = raw.draftId ? await getNews(raw.draftId) : null;
+  const id = existing?.id ?? uid();
+  const version = (existing?.version ?? 0) + 1;
+  const slides: NewsSlide[] = [];
+  for (const [i, f] of raw.slides.entries()) {
+    const file = path.resolve(dir, f);
+    const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=width,height", "-of", "json", file], { encoding: "utf8" }));
+    const { width: w, height: h } = probe.streams[0];
+    if (w !== 1080 || (h !== 1350 && h !== 1080 && h !== 1440)) throw new Error(`${f} is ${w}x${h}: slides are 1080 wide, 1350 (or 1080/1440) high`);
+    const png = /\.png$/i.test(f);
+    slides.push({ kind: "image", w, h, url: await upload(file, `news/${id}/v${version}-${i + 1}.${png ? "png" : "jpg"}`, png ? "image/png" : "image/jpeg") });
+  }
+  const bestAt = raw.bestTime ? new Date(raw.bestTime.at).getTime() : NaN;
+  const fields = {
+    title: raw.title.trim(), tag: raw.tag || "", slides, caption: raw.caption.trim(), x: (raw.x || "").trim(), xOff: !raw.x?.trim() || undefined,
+    sources: raw.sources || [], photos: [], confirmed: [], reported: [],
+    bestTime: Number.isFinite(bestAt) ? { at: bestAt, why: String(raw.bestTime?.why || "").slice(0, 200) } : null,
+    ...(raw.scout ? { scout: true } : {}), ...ex,
+  };
+  let draftId: string;
+  if (existing) {
+    draftId = (await mutateNews(existing.id, (d) => {
+      Object.assign(d, fields); d.status = "draft"; d.changeNote = ""; d.version = version;
+      d.history.push({ at: Date.now(), what: `Redone (v${version}, carousel)` });
+    })).id;
+  } else {
+    draftId = (await createNews({
+      ...fields, status: "draft", changeNote: "", history: [{ at: Date.now(), what: "Drafted (carousel)" }], version,
+      suggestionId: null, approvedAt: null, postedAt: null,
+    } as Parameters<typeof createNews>[0])).id;
+  }
+  if (ex.ref?.requestId) await reqDone(ex.ref.requestId, draftId);
+  await writeFile(jsonPath, JSON.stringify({ ...raw, draftId }, null, 2));
+  console.log(JSON.stringify({ draftId, version, kind: "carousel", slides: slides.length, home: ex.home }));
+}
+
+async function reqDone(requestId: string, draftId: string) {
+  const r = (await listRequests()).find((x) => x.id === requestId || x.id.startsWith(requestId));
+  if (!r) { console.warn("request not found:", requestId); return; }
+  await mutateRequest(r.id, (x) => { x.status = "done"; x.draftId = draftId; });
+}
+
+/** #432.5: what the tradr__app dark carousels can be made from: open Inspiration requests first, then reference posts
+ *  (zcfxtrading, tradezella, tradespad carousels and images) not remade yet, most liked first, and his own posted
+ *  dark posts (the old Studio's Posts) as the house look. Read only. */
+async function darkRefs(n: number) {
+  const [inspo, posts, drafts, reqs] = await Promise.all([listInspo(), listPosts(), listNews(), listRequests()]);
+  const used = new Set<string>([
+    ...posts.map((p) => (p as { inspoId?: string | null }).inspoId).filter(Boolean) as string[],
+    ...drafts.map((d) => d.ref?.inspoId).filter(Boolean) as string[],
+  ]);
+  const byId = new Map(inspo.map((i) => [i.id, i]));
+  const open = reqs.filter((r) => r.status === "open").sort((a, b) => a.createdAt - b.createdAt).map((r) => {
+    const i = byId.get(r.ref.id);
+    return { requestId: r.id, mode: r.mode, note: r.note, page: r.page, type: r.type, inspoId: r.ref.id, handle: r.ref.username, url: r.ref.url, text: r.ref.description.slice(0, 400), images: (i?.images ?? []).map((m) => m.url).slice(0, 10) };
+  });
+  const pool = inspo
+    .filter((i) => ["zcfxtrading", "tradezella", "tradespad"].includes(i.username ?? "") && (i.format === "Carousel" || i.format === "Image") && i.status !== "skip" && i.images?.length && !used.has(i.id))
+    .sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0)).slice(0, n)
+    .map((i) => ({ inspoId: i.id, handle: i.username, url: i.url, likes: i.likes, format: i.format, text: (i.description || "").slice(0, 300), images: i.images.map((m) => m.url).slice(0, 10) }));
+  const ours = posts.map((p) => ({ title: p.title, inspoId: (p as { inspoId?: string | null }).inspoId ?? null, image: JSON.stringify(p.variants).match(/https:[^"]+\.(?:png|jpg)/)?.[0] ?? null })).filter((p) => p.image);
+  console.log(JSON.stringify({ openRequests: open, pool, alreadyUsedInspoIds: used.size, oursPosted: ours }, null, 1));
 }
 
 async function main() {
@@ -183,6 +290,17 @@ async function main() {
       break;
     case "reel":
       await reel(args[0]);
+      break;
+    case "carousel":
+      await carousel(args[0]);
+      break;
+    case "darkrefs":
+      await darkRefs(Number(args[0] || 30));
+      break;
+    case "reqdone":
+      if (!args[0] || !args[1]) throw new Error("reqdone <requestId> <draftId>");
+      await reqDone(args[0], args[1]);
+      console.log("ok");
       break;
     case "xoff": {
       // Instagram only: the X part is off (the poster never tweets it, the X board doesn't list it). Nothing else changes.
@@ -261,7 +379,7 @@ async function main() {
       };
       console.log(JSON.stringify({
         drafts: drafts.filter((d) => d.createdAt >= since).sort((a, b) => b.createdAt - a.createdAt)
-          .map((d) => ({ title: d.title, hook: hook(d), status: d.status, at: new Date(d.createdAt).toISOString(), sources: d.sources.map((x) => x.url) })),
+          .map((d) => ({ title: d.title, kind: d.kind ?? "carousel", home: d.home ?? null, ref: d.ref ? `@${d.ref.handle} ${d.ref.url ?? ""}` : null, hook: hook(d), status: d.status, at: new Date(d.createdAt).toISOString(), sources: d.sources.map((x) => x.url) })),
         suggestionsAndPitches: sugs.filter((x) => x.createdAt >= since).map((x) => ({ text: x.text, url: x.url, status: x.status, at: new Date(x.createdAt).toISOString() })),
       }, null, 2));
       break;

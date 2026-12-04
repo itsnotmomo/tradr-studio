@@ -93,6 +93,9 @@ export const INSPO_ACCOUNT_PAGE: Record<string, HubPageId> = {
   thetradingclips: "range_fx",
   coinsauce: "tradr_social",
 };
+/** #432.5: the friends whose carousels feed the tradr__app dark carousels (they allowed remakes). Shown under
+ *  tradr__app → Posts → Inspiration as well as on their own page. */
+export const DARK_POST_REFS = ["zcfxtrading", "tradezella", "tradespad"];
 /** The Inspo archive's format → our content type. */
 export const INSPO_FORMAT_TYPE: Record<string, TypeId> = { Reel: "reels", Carousel: "posts", Image: "posts" };
 

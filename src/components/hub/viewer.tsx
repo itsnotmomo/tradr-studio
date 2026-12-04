@@ -141,6 +141,20 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
           <div><span>Page</span>{page.name}</div>
           <div><span>Type</span>{TYPE_ONE[g.type]}{g.media.length > 1 ? ` · ${g.media.length} ${g.type === "posts" ? "slides" : "frames"}` : ""}</div>
           {news && POSTER_TYPES.includes(g.type) && <div><span>Goes out</span>{ig === "tradr_app" ? "Through the Mac's poster (Instagram's scheduler)" : "By the poster once this page is set up, else by hand"}</div>}
+          {news?.source && (
+            <div><span>Clip from</span><a href={news.source.url} target="_blank" rel="noreferrer" className="rg-link">{news.source.name}{news.source.handle ? ` (${news.source.handle})` : ""} <Icon name="ext" size={12} /></a></div>
+          )}
+          {news?.ref && (
+            <div className="hbv-ref"><span>{news.ref.how === "exact" ? "Remake of" : "Inspired by"}</span>
+              {news.ref.image && <img src={news.ref.image} alt="" />}
+              {news.ref.url ? <a href={news.ref.url} target="_blank" rel="noreferrer" className="rg-link">@{news.ref.handle} <Icon name="ext" size={12} /></a> : <>@{news.ref.handle}</>}
+            </div>
+          )}
+          {news && !news.ref && (news.sources?.length ?? 0) > 0 && (
+            <div className="hbv-srcs"><span>Sources</span>
+              <span>{news.sources.map((s) => <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="rg-link">{s.label || hostOf(s.url)}</a>)}</span>
+            </div>
+          )}
           {item?.source && <div><span>From</span>{item.source}</div>}
           <div><span>Added</span>{relDay(romeDay(g.createdAt), now)}</div>
         </div>
@@ -171,6 +185,8 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
     </div>
   );
 }
+
+const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
 
 // ---------- Media: a swipeable track of images and videos ----------
 

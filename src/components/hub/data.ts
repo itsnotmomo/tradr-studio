@@ -13,7 +13,8 @@ import { pageById, HUB_PAGES, type HubPage, type HubPageId, type ItemState, type
 import type { ItemMedia, MediaItem, MediaRequest } from "@/lib/items";
 import type { Ctx } from "@/components/media/reels";
 
-export type HubData = { drafts: NewsDraft[]; items: MediaItem[]; requests: MediaRequest[]; desk: NewsDesk & { rev: number }; now: number };
+export type Pitch = { id: string; text: string; url: string | null; status: "pitch" | "queued"; why: string; createdAt: number; chosen: boolean };
+export type HubData = { drafts: NewsDraft[]; items: MediaItem[]; requests: MediaRequest[]; desk: NewsDesk & { rev: number }; pitches?: Pitch[]; now: number };
 
 export function useHub() {
   return useSWR<HubData>("/api/hub", fetcher, {
@@ -70,7 +71,7 @@ function fromNews(d: NewsDraft, page: HubPage, type: TypeId, desk: NewsDesk, now
   else if (state === "scheduled" && pageCfg && byHand(pl, pageCfg)) note = "Post it by hand at that time: the Mac's poster isn't set up for this page yet.";
   else if (state === "scheduled" && handedOver(pl)) note = pl.post?.state === "queued" || pl.post?.state === "running" ? "Being handed to Instagram now." : "On Instagram's schedule. To change it, use Instagram (Scheduled content).";
   const media: ItemMedia[] = d.slides.map((s) => ({ url: s.url, kind: s.kind, w: s.w, h: s.h, poster: s.poster ?? null }));
-  const end = !isReel(d) ? endSlideOf(desk as NewsDesk) : null;
+  const end = !isReel(d) && !d.noEnd ? endSlideOf(desk as NewsDesk) : null;
   if (end && type === "posts") media.push({ url: end.url, kind: "image", w: 1080, h: 1350 });
   const s0 = d.slides[0];
   const markedByHand = ig === LEGACY_PAGE ? d.status === "posted" && !d.post : !!pl.postedAt;
