@@ -150,9 +150,9 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
               {news.ref.url ? <a href={news.ref.url} target="_blank" rel="noreferrer" className="rg-link">@{news.ref.handle} <Icon name="ext" size={12} /></a> : <>@{news.ref.handle}</>}
             </div>
           )}
-          {news && !news.ref && (news.sources?.length ?? 0) > 0 && (
+          {news && !news.ref && srcsOf(news).length > 0 && (
             <div className="hbv-srcs"><span>Sources</span>
-              <span>{news.sources.map((s) => <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="rg-link">{s.label || hostOf(s.url)}</a>)}</span>
+              <span>{srcsOf(news).map((s) => <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="rg-link">{s.label || hostOf(s.url)}</a>)}</span>
             </div>
           )}
           {item?.source && <div><span>From</span>{item.source}</div>}
@@ -186,6 +186,8 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
   );
 }
 
+/** Sources as {label, url}; older reels stored plain links. */
+const srcsOf = (d: NewsDraft) => (d.sources ?? []).map((x) => (typeof x === "string" ? { label: "", url: x as string } : x)).filter((x) => x && typeof x.url === "string" && /^https?:/.test(x.url));
 const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
 
 // ---------- Media: a swipeable track of images and videos ----------
