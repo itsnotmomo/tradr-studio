@@ -19,3 +19,6 @@ body { background: var(--bg); color: var(--ink); font-family: Inter, Geist, -app
 .tw .bd { grid-column: 2; margin-top: 10px; white-space: pre-line; }
 .tw .mt { grid-column: 2; margin-top: 26px; color: var(--dim); font-size: 26px; display: flex; gap: 54px; }
 .handle { position: absolute; bottom: 54px; left: 0; right: 0; text-align: center; color: var(--faint); font: 500 24px/1 Inter; letter-spacing: .04em; }
+/* #432.7: TradeSpad's black squares are set in Fira Mono (OFL); exact remakes use the same font. */
+@font-face { font-family: FiraMono; src: url(../fonts/FiraMono-Regular.ttf); font-weight: 400; }
+@font-face { font-family: FiraMono; src: url(../fonts/FiraMono-Medium.ttf); font-weight: 500; }

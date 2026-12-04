@@ -158,7 +158,7 @@ say "start ($cmd, $slot Rome) → $runlog"
 
 # Keep the Mac awake for the run; kill it if it hangs.
 caffeinate -i -s -w $$ &
-claude -p "Use the news-scout skill. This is a scheduled run at $slot Rome time: nobody is watching, never ask questions, never post or schedule anything. Make the full run: news carousels and one news clip reel for tradr markets, two dark carousels for tradr__app, pitches, then the push." \
+claude -p "Use the news-scout skill. This is a scheduled run at $slot Rome time: nobody is watching, never ask questions, never post or schedule anything. Make the full run: news carousels and one news clip reel for tradr markets, two exact remakes of proven posts for tradr__app (word for word, slide for slide, never inspired), pitches, then the push." \
   --dangerously-skip-permissions --output-format text > "$runlog" 2>&1 &
 cpid=$!
 ( sleep $MAX_SECONDS; kill -TERM $cpid 2>/dev/null ) &
