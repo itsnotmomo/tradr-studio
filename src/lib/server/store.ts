@@ -5,6 +5,7 @@ import { slotFromTime } from "../slots";
 import type { Inspo, Lang, PlanItem, Post, Settings, Variant } from "../types";
 import { pageIndex } from "../pages";
 import { NEWS_DESK_DEFAULTS, type NewsDesk, type NewsDraft, type NewsSuggestion } from "../news";
+import type { MediaItem, MediaRequest } from "../items";
 
 // ---------------------------------------------------------------------------
 // Documents live as JSON in Redis hashes (one hash per collection) with a
@@ -61,7 +62,7 @@ if (cur or '0') ~= ARGV[2] then return 0 end
 if ARGV[3] == '1' then redis.call('SADD', KEYS[2], ARGV[1]) else redis.call('SREM', KEYS[2], ARGV[1]) end
 return 1`;
 
-type Coll = "posts" | "inspo" | "plans" | "kv" | "news" | "newsq";
+type Coll = "posts" | "inspo" | "plans" | "kv" | "news" | "newsq" | "items" | "requests";
 const K = { due: "due", inflight: "inflight", newsQueued: "news:queued", reelsPlan: "reels:plan", pagePlan: "reels:plan:pages", pageQueued: "news:pagequeued" };
 
 export class ConflictError extends Error {}
@@ -333,3 +334,26 @@ export async function deleteSuggestion(id: string) {
 export const getNewsDesk = () => getKv<NewsDesk>("news-desk", () => structuredClone(NEWS_DESK_DEFAULTS));
 export const mutateNewsDesk = (fn: (d: NewsDesk & { rev: number }) => (NewsDesk & { rev: number }) | void) =>
   mutateKv<NewsDesk>("news-desk", () => structuredClone(NEWS_DESK_DEFAULTS), fn);
+
+// ---------- Tradr Media v3 (#432): items (stories, highlights, Telegram, emails) and inspiration requests ----------
+
+export const listItems = () => readAll<MediaItem>("items");
+export const getItem = (id: string) => readOne<MediaItem>("items", id);
+export async function createItem(init: Omit<MediaItem, "id" | "rev" | "createdAt" | "updatedAt"> & { id?: string }): Promise<MediaItem> {
+  const now = Date.now();
+  const doc = { ...init, id: init.id ?? uid(), createdAt: now, updatedAt: now } as MediaItem;
+  const rev = await cas("items", doc.id, 0, doc);
+  return { ...doc, rev };
+}
+export const mutateItem = (id: string, fn: (d: MediaItem) => MediaItem | void) =>
+  mutate<MediaItem>("items", id, (d) => { const r = fn(d) ?? d; r.updatedAt = Date.now(); return r; });
+
+export const listRequests = () => readAll<MediaRequest>("requests");
+export async function createRequest(init: Omit<MediaRequest, "id" | "rev" | "createdAt" | "updatedAt">): Promise<MediaRequest> {
+  const now = Date.now();
+  const doc = { ...init, id: uid(), createdAt: now, updatedAt: now } as MediaRequest;
+  const rev = await cas("requests", doc.id, 0, doc);
+  return { ...doc, rev };
+}
+export const mutateRequest = (id: string, fn: (d: MediaRequest) => MediaRequest | void) =>
+  mutate<MediaRequest>("requests", id, (d) => { const r = fn(d) ?? d; r.updatedAt = Date.now(); return r; });

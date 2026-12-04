@@ -35,6 +35,10 @@ function Settings_() {
     <div className="max-w-[1200px] pb-16">
       <PageHeader title="Settings" />
       <div className="px-4 md:px-6 flex flex-col gap-6">
+        <div className="flex flex-wrap gap-2 lg:hidden">
+          <Link href="/trash" className="btn"><Icon name="trash" size={16} /> Trash</Link>
+          <button className="btn" onClick={async () => { await api("/api/auth/logout", { method: "POST" }).catch(() => {}); location.href = "/login"; }}><Icon name="signout" size={16} /> Sign out</button>
+        </div>
         <PagesSettings />
         <Archived />
         <Accounts data={data} />
@@ -97,6 +101,7 @@ function Accounts({ data }: { data: AppState }) {
     <section id="accounts" className="card p-4 flex flex-col gap-3 scroll-mt-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-bold text-[15px] flex-1">Instagram account <span className="muted font-medium text-[13px]">· for stats</span></h2>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- an API route; the linter mistakes it for the /[page]/[type] pages (#432) */}
         {m.configured && <a className="btn primary" href="/api/meta/connect">{Object.keys(m.accounts).length ? "Reconnect with Facebook" : "Connect with Facebook"}</a>}
       </div>
       {ok && <div className="text-[13px]" style={{ color: "var(--s-posted)" }}>Connected {ok.split(",").map((k) => LANGS.find((l) => l.k === k)?.handle).join(", ")}.</div>}
@@ -369,6 +374,7 @@ function Security() {
       <div className="flex flex-col gap-2 items-start">
         <h2 className="font-bold text-[15px]">Backup &amp; sessions</h2>
         <p className="text-[12.5px] muted">A full backup is saved automatically every night (kept 30 days). You can also download one now.</p>
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- an API route; the linter mistakes it for the /[page]/[type] pages (#432) */}
         <a className="btn" href="/api/backup">Download backup</a>
         <ConfirmButton className="btn danger" confirm="Tap again to sign out everywhere" onConfirm={async () => { await api("/api/auth/signout-all", { method: "POST" }); location.href = "/login"; }}>
           Sign out on all devices

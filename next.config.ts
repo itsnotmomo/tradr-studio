@@ -9,7 +9,15 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: { "*": ["node_modules/sharp/**", "node_modules/@img/**"] },
   // Screens removed in Tradr Media. Old links (bookmarks, past ntfy messages) land on the Planner.
   async redirects() {
-    return ["/batch", "/captions", "/ideas", "/posted", "/tools", "/tools/:path*"].map((source) => ({ source, destination: "/", permanent: false }));
+    // Tradr Media v3 (#432): the v2 screens land on their gallery (a ?id=… in the link is kept and opens the item).
+    const v3: [string, string][] = [
+      ["/reels", "/tradr-app/reels"], ["/schedule", "/tradr-app/reels"], ["/instagram", "/tradr-markets/posts"],
+      ["/news", "/tradr-markets/posts"], ["/x", "/tradr-markets/posts"], ["/style", "/tradr-markets/posts"], ["/more", "/tradr-app"],
+    ];
+    return [
+      ...["/batch", "/captions", "/ideas", "/posted", "/tools", "/tools/:path*"].map((source) => ({ source, destination: "/", permanent: false })),
+      ...v3.map(([source, destination]) => ({ source, destination, permanent: false })),
+    ];
   },
   turbopack: {
     rules: {

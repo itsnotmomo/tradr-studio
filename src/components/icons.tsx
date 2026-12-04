@@ -34,6 +34,9 @@ const P = {
   archive: "M4 5h16v4H4zM5 9v10h14V9M10 13h4",
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
   image: "M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 15l4.5-4.5 4 4 2.5-2.5L20 17M15.5 8.5h.01",
+  send: "M21 3 3 10.5l7 2.5M21 3l-7.5 18-3.5-8M21 3 10 13",
+  mail: "M4 6h16v12H4zM4 7l8 6 8-6",
+  home: "M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z",
   refresh: "M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4",
 };
 export type IconName = keyof typeof P;

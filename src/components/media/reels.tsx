@@ -44,11 +44,11 @@ function relDay(day: string, now: number) {
 const dur = (s?: number | null) => (s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
 const fileName = (d: NewsDraft) => `${(d.title || "reel").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 60) || "reel"}.mp4`;
 const videoOf = (d: NewsDraft) => d.slides[0]?.url ?? null;
-const coverOf = (d: NewsDraft) => d.slides[0]?.poster ?? null;
+const coverOf = (d: NewsDraft) => d.slides[0]?.poster ?? (d.slides[0]?.kind === "image" ? d.slides[0].url : null);
 const isTouch = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 
 /** The page ids, in the order Settings gives them. */
-type Ctx = { pages: ReelPage[]; ids: string[]; desk: NewsDesk; now: number };
+export type Ctx = { pages: ReelPage[]; ids: string[]; desk: NewsDesk; now: number };
 const pageOf = (c: Ctx, id: string) => c.pages.find((p) => p.id === id);
 /** "Tradr App" → "TA", "range.fx" → "RF". */
 const initials = (name: string) => (name.split(/[\s._\-]+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2) || "?").toUpperCase();
@@ -117,7 +117,7 @@ function statusLine(c: Ctx, d: NewsDraft, b: Bucket) {
 
 // ---------- Data and actions ----------
 
-type ActFn = (d: NewsDraft, action: string, extra?: Record<string, unknown>, quiet?: boolean) => Promise<NewsDraft | null>;
+export type ActFn = (d: NewsDraft, action: string, extra?: Record<string, unknown>, quiet?: boolean) => Promise<NewsDraft | null>;
 
 function useReelsData() {
   const { data, error, mutate } = useNews();
@@ -797,7 +797,7 @@ function PagesPanel({ c, d, act, busy, run, onSchedule, dl, copy }: {
 const DAYS_AHEAD = 28;
 type When = { day: string; time: string };
 
-function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
+export function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
   items: NewsDraft[]; reels: NewsDraft[]; c: Ctx; act: ActFn; onClose: (ok: boolean) => void; initPage?: string; at?: When;
 }) {
   const toast = useToast();
@@ -979,7 +979,7 @@ function MiniReel({ d, small = false }: { d: NewsDraft; small?: boolean }) {
   );
 }
 
-function SheetBox({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function SheetBox({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
     window.addEventListener("keydown", k, true);
@@ -995,7 +995,7 @@ function SheetBox({ title, onClose, children }: { title: string; onClose: () => 
   );
 }
 
-function Confirm({ title, body, action, onYes, onNo }: { title: string; body: string; action: string; onYes: () => void; onNo: () => void }) {
+export function Confirm({ title, body, action, onYes, onNo }: { title: string; body: string; action: string; onYes: () => void; onNo: () => void }) {
   return (
     <SheetBox title={title} onClose={onNo}>
       <p className="text-[14px] muted mb-4">{body}</p>

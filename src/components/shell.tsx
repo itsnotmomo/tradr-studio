@@ -9,25 +9,20 @@ import { api } from "@/lib/client/api";
 import { LANGS, LK } from "@/lib/langs";
 import { relTime } from "@/lib/time";
 import { AUTO_PUBLISH } from "@/lib/features";
+import { HUB_PAGES } from "@/lib/hub";
 
 // Tradr Media (20 Nov 2026): one screen per platform, Instagram and X, each with To review / Scheduled / Posted / Pitches.
 // Reels (28 Nov 2026): the Instagram board showing only Reel drafts, first in the menu: most posts are Reels from now on.
 // Planner and Inspo are archived (Settings → Archived), their data untouched.
 // Tradr Media v2 (1 Dec 2026, #377): reels first. Reels (the gallery) and Schedule; the news posts, X and Style are put
 // aside under More, their screens and data untouched.
-const NAV: { href: string; label: string; icon: IconName }[] = [
-  { href: "/reels", label: "Reels", icon: "reels" },
-  { href: "/schedule", label: "Schedule", icon: "planner" },
-  { href: "/more", label: "More", icon: "more" },
-];
-/** Screens reached from More: its tab stays lit on them. */
-const MORE_PATHS = /^\/(more|instagram|x|style|news)(\/|$)/;
-/** Phone and portrait-tablet tab bar: the sections plus Settings. */
-const PHONE_TABS = [...NAV, { href: "/settings", label: "Settings", icon: "settings" as IconName }];
+// Tradr Media v3 (4 Dec 2026, #432): one entry per page (tradr__app, range.fx, tradr markets, newsletter), then
+// Trash and Settings. The v2 screens (Reels, Schedule, More) redirect to their gallery (next.config.ts).
+const NAV: { href: string; label: string; color: string }[] = HUB_PAGES.map((p) => ({ href: `/${p.slug}`, label: p.name, color: p.color }));
 /** The archived Planner's own screens: they keep their warnings. */
 const PLANNER_PATHS = /^\/(planner|posts|go)(\/|$)/;
 
-const active = (path: string, href: string) => path === href || path.startsWith(href + "/") || (href === "/more" && MORE_PATHS.test(path)) || (href === "/settings" && (PLANNER_PATHS.test(path) || path.startsWith("/inspo")));
+const active = (path: string, href: string) => path === href || path.startsWith(href + "/") || (href === "/settings" && (PLANNER_PATHS.test(path) || path.startsWith("/inspo")));
 
 /** Hides or shows the desktop sidebar and remembers it on this device (as in Tradr HQ). */
 function toggleSidebar() {
@@ -50,10 +45,10 @@ export function Shell({ children }: { children: ReactNode }) {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
-  const item = (n: { href: string; label: string; icon: IconName }) => (
+  const item = (n: { href: string; label: string; icon?: IconName; color?: string }) => (
     <Link key={n.href} href={n.href} aria-current={active(path, n.href) ? "page" : undefined}
-      className="flex items-center gap-3 h-9 px-2.5 rounded-lg text-[14px] transition text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] aria-[current=page]:bg-[var(--panel)] aria-[current=page]:text-[var(--ink)] aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.05)]">
-      <Icon name={n.icon} size={17} />
+      className="flex items-center gap-3 h-10 px-2.5 rounded-lg text-[14.5px] transition text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)] aria-[current=page]:bg-[var(--panel)] aria-[current=page]:text-[var(--ink)] aria-[current=page]:font-semibold aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.05)]">
+      {n.icon ? <Icon name={n.icon} size={17} /> : <i className="hb-navdot" style={{ background: n.color }} />}
       <span className="flex-1">{n.label}</span>
     </Link>
   );
@@ -62,13 +57,14 @@ export function Shell({ children }: { children: ReactNode }) {
       <aside className="media-sidebar hidden lg:flex w-[220px] flex-none sticky top-0 h-dvh border-r" style={{ background: "var(--side)", borderColor: "var(--line)" }}>
         <nav aria-label="Sections" className="flex flex-col h-full w-full px-3 pb-3">
           <div className="flex items-center gap-2 px-2 h-14 flex-none">
-            <Link href="/reels" className="serif text-[19px] leading-none">Tradr Media</Link>
+            <Link href="/" className="serif text-[19px] leading-none">Tradr Media</Link>
             <div className="flex-1" />
             <button className="icon-btn !w-8 !h-8 -mr-1" aria-label="Hide sidebar" title="Hide sidebar (⌘\)" onClick={toggleSidebar}><Icon name="panel" size={16} /></button>
           </div>
           <div className="flex flex-col gap-0.5 mt-1">{NAV.map(item)}</div>
           <div className="flex-1" />
           <div className="flex flex-col gap-0.5">
+            {item({ href: "/trash", label: "Trash", icon: "trash" })}
             {item({ href: "/settings", label: "Settings", icon: "settings" })}
             <button onClick={signOut} className="flex items-center gap-3 h-9 px-2.5 rounded-lg text-[14px] text-left text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]">
               <Icon name="signout" size={17} /> Sign out
@@ -80,24 +76,28 @@ export function Shell({ children }: { children: ReactNode }) {
         <Icon name="panel" size={18} />
       </button>
 
-      <main className="flex-1 min-w-0 pt-safe lg:pt-0 pb-[calc(58px+env(safe-area-inset-bottom))] lg:pb-0">
+      <main className="flex-1 min-w-0 pt-safe lg:pt-0 pb-[calc(60px+env(safe-area-inset-bottom))] lg:pb-0">
         {PLANNER_PATHS.test(path) && <Banners />}
         {children}
       </main>
 
       {/* Phone and portrait-tablet tab bar, as in Tradr HQ */}
       <nav aria-label="Sections" className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t safe-b backdrop-blur" style={{ background: "color-mix(in srgb, var(--panel) 95%, transparent)", borderColor: "var(--line)" }}>
-        <div className="grid grid-cols-4 h-[58px] items-center">
-          {PHONE_TABS.map((n) => {
+        <div className="grid grid-cols-5 h-[60px] items-center">
+          {NAV.map((n) => {
             const on = active(path, n.href);
             return (
               <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 h-full text-[10.5px] ${on ? "text-[var(--ink)] font-medium" : "text-[var(--faint)]"}`}>
-                <Icon name={n.icon} size={21} />
+                className={`flex flex-col items-center justify-center gap-1 h-full text-[11px] leading-none ${on ? "text-[var(--ink)] font-semibold" : "text-[var(--faint)]"}`}>
+                <i className="hb-tabdot" style={{ background: n.color, opacity: on ? 1 : 0.45 }} />
                 {n.label}
               </Link>
             );
           })}
+          <Link href="/settings" aria-current={active(path, "/settings") || path === "/trash" ? "page" : undefined}
+            className={`flex flex-col items-center justify-center gap-0.5 h-full text-[11px] leading-none ${active(path, "/settings") || path === "/trash" ? "text-[var(--ink)] font-semibold" : "text-[var(--faint)]"}`}>
+            <Icon name="settings" size={20} />Settings
+          </Link>
         </div>
       </nav>
     </div>
