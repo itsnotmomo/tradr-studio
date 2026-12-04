@@ -20,8 +20,12 @@ type Insp = { id: string; url: string | null; username: string | null; descripti
 const STEP = 12;
 
 export function Inspiration({ page, type, requests }: { page: HubPage; type: TypeId; requests: MediaRequest[] }) {
-  const { data, isLoading } = useSWR<{ items: Insp[] }>(`/api/hub/inspo?page=${page.id}&type=${type}`, fetcher, { revalidateOnFocus: false });
+  const [account, setAccount] = useState<string | null>(null);
+  const { data, isLoading } = useSWR<{ items: Insp[]; accounts: { username: string; count: number }[]; account: string | null }>(
+    `/api/hub/inspo?page=${page.id}&type=${type}${account ? `&account=${encodeURIComponent(account)}` : ""}`, fetcher, { revalidateOnFocus: false, keepPreviousData: true });
   const [shown, setShown] = useState(STEP);
+  const pick = (a: string) => { setAccount(a); setShown(STEP); };
+  const current = data?.account ?? account;
   const [open, setOpen] = useState<Insp | null>(null);
   const asked = useMemo(() => {
     const m = new Map<string, MediaRequest>();
@@ -35,6 +39,16 @@ export function Inspiration({ page, type, requests }: { page: HubPage; type: Typ
     <section className="hb-insp" aria-label="Inspiration">
       <h2 className="hb-h2">Inspiration · {TYPE_LABEL[type]}</h2>
       <p className="hb-sub">Other people&apos;s {typeInText(type)}. Pick one and Sara&apos;s team makes it in HQ.</p>
+      {(data?.accounts?.length ?? 0) > 0 && (
+        <div className="hb-accts" role="tablist" aria-label="Account">
+          {data!.accounts.map((a) => (
+            <button key={a.username} role="tab" aria-selected={a.username === current} className="hb-acct" data-on={a.username === current || undefined} onClick={() => pick(a.username)}>
+              @{a.username} <span>{a.count}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {current && items.length > 0 && <p className="hb-sub small">@{current} · most liked first</p>}
       {isLoading ? <div className="hb-loading"><Spinner /></div> : !items.length ? (
         <div className="hb-empty small">Nothing collected yet for {typeInText(type)} on {page.name}. Send Sara screenshots or links in HQ and they&apos;ll show here.</div>
       ) : (

@@ -96,6 +96,8 @@ export const INSPO_ACCOUNT_PAGE: Record<string, HubPageId> = {
 /** #432.5: the friends whose carousels feed the tradr__app dark carousels (they allowed remakes). Shown under
  *  tradr__app → Posts → Inspiration as well as on their own page. */
 export const DARK_POST_REFS = ["zcfxtrading", "tradezella", "tradespad"];
+/** #432.8: the order of the account switcher in Inspiration (his pick: TradeSpad first); the rest follow by size. */
+export const INSPO_ACCOUNT_ORDER = ["tradespad", "tradezella", "zcfxtrading"];
 /** The Inspo archive's format → our content type. */
 export const INSPO_FORMAT_TYPE: Record<string, TypeId> = { Reel: "reels", Carousel: "posts", Image: "posts" };
 

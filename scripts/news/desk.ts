@@ -53,7 +53,9 @@ function extras(raw: Extras) {
   }
   if (raw.ref) {
     if (!raw.ref.handle) throw new Error("ref needs a handle");
-    out.ref = { handle: String(raw.ref.handle).replace(/^@/, ""), url: raw.ref.url ?? null, image: raw.ref.image ?? null, how: raw.ref.how === "exact" ? "exact" : "inspired", inspoId: raw.ref.inspoId ?? null, requestId: raw.ref.requestId ?? null };
+    out.ref = { handle: String(raw.ref.handle).replace(/^@/, ""), url: raw.ref.url ?? null, image: raw.ref.image ?? null, how: raw.ref.how === "exact" ? "exact" : "inspired", inspoId: raw.ref.inspoId ?? null, requestId: raw.ref.requestId ?? null,
+      likes: typeof raw.ref.likes === "number" ? raw.ref.likes : null,
+      images: Array.isArray(raw.ref.images) ? raw.ref.images.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 20) : null };
   }
   if (raw.noEnd) out.noEnd = true;
   return out;

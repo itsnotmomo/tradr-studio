@@ -159,6 +159,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
             <div className="hbv-ref"><span>{news.ref.how === "exact" ? "Remake of" : "Inspired by"}</span>
               {news.ref.image && <img src={news.ref.image} alt="" />}
               {news.ref.url ? <a href={news.ref.url} target="_blank" rel="noreferrer" className="rg-link">@{news.ref.handle} <Icon name="ext" size={12} /></a> : <>@{news.ref.handle}</>}
+              {news.ref.likes != null && <span className="hbv-likes">♥ {news.ref.likes.toLocaleString("en-US")}</span>}
             </div>
           )}
           {news && !news.ref && srcsOf(news).length > 0 && (
@@ -169,6 +170,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
           {item?.source && <div><span>From</span>{item.source}</div>}
           <div><span>Added</span>{relDay(romeDay(g.createdAt), now)}</div>
         </div>
+        {news?.ref && (news.ref.images?.length || news.ref.image) && <SideBySide orig={news.ref.images?.length ? news.ref.images : [news.ref.image!]} ours={g.media} handle={news.ref.handle} />}
         <p className="rv-keys">↑ ↓ next / previous · ← → slides · Esc close</p>
       </aside>
 
@@ -207,6 +209,24 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
             if (ok) { toast("Moved to Trash.", { ms: 1600 }); if (list.length > 1) go(i < list.length - 1 ? 1 : -1); else onClose(); }
           })} />
       )}
+    </div>
+  );
+}
+
+/** #432.8: the original (left) next to ours (right), slide for slide. Our extra slides (the ending slide) sit next to
+ *  an empty space, so it's clear they're ours only. */
+function SideBySide({ orig, ours, handle }: { orig: string[]; ours: ItemMedia[]; handle: string }) {
+  const rows = Math.max(orig.length, ours.length);
+  return (
+    <div className="rv-sec hbv-sbs">
+      <div className="rv-sechead"><span>Original next to ours</span></div>
+      <div className="hbv-sbs-h"><span>@{handle}</span><span>Ours</span></div>
+      {Array.from({ length: rows }, (_, k) => (
+        <div className="hbv-sbs-row" key={k}>
+          {orig[k] ? <a href={orig[k]} target="_blank" rel="noreferrer"><img src={orig[k]} alt={`Original ${k + 1}`} loading="lazy" /></a> : <i>{k === rows - 1 ? "Our ending slide" : "Not in the original"}</i>}
+          {ours[k] ? (ours[k].kind === "video" ? <i>Video</i> : <a href={ours[k].url} target="_blank" rel="noreferrer"><img src={ours[k].url} alt={`Ours ${k + 1}`} loading="lazy" /></a>) : <i>Missing</i>}
+        </div>
+      ))}
     </div>
   );
 }
