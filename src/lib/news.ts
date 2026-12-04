@@ -64,6 +64,9 @@ export type NewsDraft = {
    *  top-level `plan` / `post` / `status` stay @tradr__app's own, so nothing that existed had to move. Keyed by page id.
    *  A key is never deleted (a placement that is off the schedule just has no plan), so the store can always find it. */
   pages?: Record<string, PagePlacement>;
+  /** Tradr Media v3 (#432): the page whose gallery holds it (a page id). Unset: a reel → tradr__app; a carousel →
+   *  tradr__app when it was posted or scheduled there, otherwise tradr markets (the old news drafts). */
+  home?: string | null;
 };
 
 /** One reel on one page other than @tradr__app. `post` is the same hand-over record the poster keeps for @tradr__app

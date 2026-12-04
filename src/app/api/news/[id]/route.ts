@@ -137,7 +137,6 @@ export const POST = route<Ctx>(async (req, { params }) => {
       case "plan": {
         if (onPage) {
           // Another page: its own placement. The same reel can be on several pages, each at its own time.
-          if (d.kind !== "reel") throw new UserError("Only reels go in the planner.");
           if (d.status === "rejected" || d.trashedAt) throw new UserError("Restore it first.");
           const pl = ((d.pages ??= {})[pageId] ??= {});
           if (pl.post && pl.post.state !== "failed") throw new UserError(`It's already with Instagram on ${pageCfg.name}. It can't be moved here.`);
@@ -151,7 +150,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
           break;
         }
         // Dropped into a planner slot: approved, kept on the draft until the poster releases it 2 h before the slot.
-        if (d.kind !== "reel") throw new UserError("Only reels go in the planner.");
+        // Tradr Media v3 (#432): carousels (posts) are scheduled the same way as reels.
         if (d.status === "rejected" || d.trashedAt) throw new UserError("Restore it first.");
         if (d.post) throw new UserError("It's already with Instagram. It can't be moved here.");
         const from = d.plan ? `${d.plan.day} ${d.plan.time ?? `slot ${d.plan.slot + 1}`}` : null;

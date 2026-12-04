@@ -1,0 +1,304 @@
+"use client";
+
+// The full-screen viewer (#432): big previews (carousels you swipe, videos that play, emails as they arrive, Telegram
+// as Telegram shows it), the text, its time and page, and only these actions: schedule / change time / unschedule,
+// mark posted / not posted, download, copy, trash. No editing.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Spinner } from "@/components/ui";
+import { Icon, type IconName } from "@/components/icons";
+import { useToast } from "@/components/toast";
+import { Confirm, ScheduleSheet, SheetBox } from "@/components/media/reels";
+import { romeAt, romeDay } from "@/lib/reels";
+import { STATE_LABEL, TYPE_ONE, POSTER_TYPES, type HubPage } from "@/lib/hub";
+import type { NewsDraft } from "@/lib/news";
+import type { ItemMedia } from "@/lib/items";
+import { ctxOf, useActs, type G, type HubData } from "./data";
+import { dayLabel, dayTime, plusDays, relDay } from "./fmt";
+
+type Props = { list: G[]; id: string; page: HubPage; now: number; drafts: NewsDraft[]; data: HubData; onMove: (id: string) => void; onClose: () => void };
+
+export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: Props) {
+  const i = Math.max(0, list.findIndex((g) => g.id === id));
+  const g = list[i];
+  const { actNews, actItem } = useActs();
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<null | "schedule" | "time" | "trash">(null);
+  const [capFor, setCapFor] = useState<string | null>(null);
+  const capOpen = capFor === id;
+  const c = useMemo(() => ctxOf(data, now), [data, now]);
+  const schedulable = useMemo(() => drafts.filter((d) => !d.trashedAt), [drafts]);
+
+  const go = (step: number) => { const j = i + step; if (j >= 0 && j < list.length) onMove(list[j].id); };
+  useEffect(() => {
+    const prev = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = "hidden";
+    return () => { document.documentElement.style.overflow = prev; };
+  }, []);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (sheet || (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA"))) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "ArrowDown" || e.key === "j") { e.preventDefault(); go(1); }
+      else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); go(-1); }
+      else if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  });
+
+  // Swipe up/down on the stage = next/previous (left/right stays for the slides of a carousel).
+  const touch = useRef<{ x: number; y: number; t: number } | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => { const p = e.touches[0]; touch.current = { x: p.clientX, y: p.clientY, t: Date.now() }; };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const s = touch.current; touch.current = null;
+    if (!s) return;
+    const p = e.changedTouches[0];
+    const dx = p.clientX - s.x, dy = p.clientY - s.y;
+    if (Math.abs(dy) < 60 || Math.abs(dy) < Math.abs(dx) * 1.5 || Date.now() - s.t > 700) return;
+    go(dy < 0 ? 1 : -1);
+  };
+
+  if (!g) return null;
+  const news = g.kind === "news" ? g.draft! : null;
+  const item = g.kind === "item" ? g.item! : null;
+  const ig = page.igPage;
+  const run = async (key: string, fn: () => Promise<unknown>) => { setBusy(key); try { await fn(); } finally { setBusy(null); } };
+
+  const actions = (() => {
+    type A = { key: string; label: string; icon: IconName; onClick: () => void; tone?: "good" | "danger" };
+    const schedule: A = { key: "schedule", label: g.state === "scheduled" ? "Change time" : "Schedule", icon: "planner", onClick: () => setSheet(news ? "schedule" : "time") };
+    const unschedule: A = { key: "unschedule", label: "Unschedule", icon: "undo", onClick: () => run("unschedule", async () => {
+      const ok = news ? await actNews(news, "unschedule", { page: ig }) : await actItem(item!, "unschedule");
+      if (ok) toast("Unscheduled. It's a draft again.", { ms: 1800 });
+    }) };
+    const posted: A = { key: "posted", label: "Mark posted", icon: "posted", tone: "good", onClick: () => run("posted", async () => {
+      const ok = news ? await actNews(news, "markPosted", { page: ig }) : await actItem(item!, "markPosted");
+      if (ok) toast("Marked posted.", { ms: 1600 });
+    }) };
+    const notPosted: A = { key: "notposted", label: "Not posted", icon: "undo", onClick: () => run("notposted", async () => {
+      const ok = news ? await actNews(news, "unmarkPosted", { page: ig }) : await actItem(item!, "unmarkPosted");
+      if (ok) toast("Posted mark removed.", { ms: 1600 });
+    }) };
+    const primary: A[] = [], rest: A[] = [];
+    if (g.state === "draft") primary.push(schedule, posted);
+    else if (g.state === "scheduled" && !g.handed) { primary.push(schedule, unschedule); rest.push(posted); }
+    else if (g.state === "posted" && g.markedByHand) rest.push(notPosted);
+    if (g.media.length) rest.push({ key: "dl", label: g.media.length > 1 ? `Download ${g.media.length}` : "Download", icon: "download", onClick: () => run("dl", () => download(g, toast)) });
+    if (g.text) rest.push({ key: "copy", label: g.type === "monday" || g.type === "thursday" ? "Copy subject" : "Copy text", icon: "copy", onClick: () => copy(g.text, toast) });
+    if (!g.handed) rest.push({ key: "trash", label: "Trash", icon: "trash", tone: "danger", onClick: () => setSheet("trash") });
+    return { primary, rest };
+  })();
+
+  const where = g.state === "scheduled" && g.at ? `${dayTime(g.at, now)} Rome` : g.state === "posted" ? (g.at ? dayLabel(romeDay(g.at)) : "date not recorded") : "not scheduled";
+  const email = g.type === "monday" || g.type === "thursday";
+  const tg = g.type === "group" || g.type === "bot" || g.type === "dms";
+
+  return (
+    <div className="rv hbv" role="dialog" aria-modal="true" aria-label={g.title}>
+      <div className={`rv-stage hbv-stage${email ? " light" : ""}`} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        {email ? <iframe key={g.id} className="hbv-mail" src={`/api/hub/email/${g.id}`} sandbox="" title={g.title} />
+          : tg ? <TgBubble g={g} />
+          : <Track key={g.id} media={g.media.length ? g.media : g.item?.cover ? [g.item.cover] : []} />}
+        <div className="rv-top">
+          <button className="rv-round" onClick={onClose} aria-label="Close"><Icon name="x" size={20} /></button>
+          <span className="rv-count">{i + 1} / {list.length}</span>
+          <span className="flex-1" />
+          <button className="rv-round" onClick={() => go(-1)} disabled={i === 0} aria-label="Previous"><Icon name="left" size={18} /></button>
+          <button className="rv-round" onClick={() => go(1)} disabled={i >= list.length - 1} aria-label="Next"><Icon name="right" size={18} /></button>
+        </div>
+      </div>
+
+      <aside className="rv-panel">
+        <div className="hbv-state"><span className="hb-pill" data-s={g.state}>{STATE_LABEL[g.state]}</span><span>{where} · {page.name}</span></div>
+        <div className="rv-title">{g.title}</div>
+        {g.note && <div className="hbv-note">{g.note}</div>}
+        {actions.primary.length > 0 && (
+          <div className="rv-primary">
+            {actions.primary.map((a) => (
+              <button key={a.key} className="rv-big" data-tone={a.tone} disabled={busy === a.key} onClick={a.onClick}>
+                {busy === a.key ? <Spinner /> : <Icon name={a.icon} size={18} />}{a.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <div className="rv-acts">
+          {actions.rest.map((a) => (
+            <button key={a.key} className="rv-act" data-tone={a.tone} disabled={busy === a.key} onClick={a.onClick}>
+              {busy === a.key ? <Spinner /> : <Icon name={a.icon} size={19} />}<span>{a.label}</span>
+            </button>
+          ))}
+        </div>
+        {g.text && (
+          <div className="rv-sec">
+            <div className="rv-sechead"><span>{email ? "Subject" : tg ? "Text" : "Caption"}</span><button className="rg-link" onClick={() => copy(g.text, toast)}>Copy</button></div>
+            <p className={`rv-caption${capOpen ? "" : " clamped"}`} onClick={() => setCapFor(id)}>{g.text}</p>
+            {g.preview && <p className="rv-caption mt-2" style={{ color: "#a3a3a3" }}>{g.preview}</p>}
+          </div>
+        )}
+        <div className="rv-facts">
+          <div><span>Page</span>{page.name}</div>
+          <div><span>Type</span>{TYPE_ONE[g.type]}{g.media.length > 1 ? ` · ${g.media.length} ${g.type === "posts" ? "slides" : "frames"}` : ""}</div>
+          {news && POSTER_TYPES.includes(g.type) && <div><span>Goes out</span>{ig === "tradr_app" ? "Through the Mac's poster (Instagram's scheduler)" : "By the poster once this page is set up, else by hand"}</div>}
+          {item?.source && <div><span>From</span>{item.source}</div>}
+          <div><span>Added</span>{relDay(romeDay(g.createdAt), now)}</div>
+        </div>
+        <p className="rv-keys">↑ ↓ next / previous · ← → slides · Esc close</p>
+      </aside>
+
+      {sheet === "schedule" && news && (
+        <ScheduleSheet items={[news]} reels={schedulable} c={c} initPage={ig ?? undefined}
+          act={(d, action, extra, quiet) => actNews(d, action, extra, quiet)} onClose={() => setSheet(null)} />
+      )}
+      {sheet === "time" && item && (
+        <TimeSheet title={g.state === "scheduled" ? "Change the time" : `Schedule this ${TYPE_ONE[g.type]}`} now={now} at={g.at}
+          hint={g.type === "stories" || g.type === "highlights" ? "Instagram can't schedule stories from the web: Tradr Media keeps the time and you post it from the phone, then mark it posted."
+            : tg ? "Telegram sending isn't built yet: Tradr Media keeps the time and you send it, then mark it posted."
+            : "Newsletter sending isn't built here yet: Tradr Media keeps the time and you send it from Resend, then mark it posted."}
+          onSave={async (at) => { const ok = await actItem(item, "schedule", { at }); if (ok) { toast(`Scheduled ${dayTime(at, now)} Rome.`, { ms: 2000 }); setSheet(null); } }}
+          onClose={() => setSheet(null)} />
+      )}
+      {sheet === "trash" && (
+        <Confirm title="Move to Trash?" body="It leaves this gallery. Restore it any time from Trash." action="Move to Trash"
+          onNo={() => setSheet(null)}
+          onYes={() => run("trash", async () => {
+            setSheet(null);
+            const ok = news ? await actNews(news, "trash") : await actItem(item!, "trash");
+            if (ok) { toast("Moved to Trash.", { ms: 1600 }); if (list.length > 1) go(i < list.length - 1 ? 1 : -1); else onClose(); }
+          })} />
+      )}
+    </div>
+  );
+}
+
+// ---------- Media: a swipeable track of images and videos ----------
+
+function Track({ media }: { media: ItemMedia[] }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [n, setN] = useState(0);
+  const onScroll = () => { const el = ref.current; if (el) setN(Math.round(el.scrollLeft / el.clientWidth)); };
+  const to = (k: number) => { const el = ref.current; if (el) el.scrollTo({ left: k * el.clientWidth, behavior: "smooth" }); };
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "ArrowRight") { e.preventDefault(); to(Math.min(media.length - 1, n + 1)); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); to(Math.max(0, n - 1)); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  });
+  if (!media.length) return <div className="hbv-none">Nothing to show yet.</div>;
+  return (
+    <>
+      <div className="hbv-track" ref={ref} onScroll={onScroll}>
+        {media.map((m, k) => (
+          <div className="hbv-slide" key={m.url + k}>
+            {m.kind === "video" ? <Vid src={m.url} poster={m.poster} active={k === n} /> : <img src={m.url} alt={`${k + 1}`} draggable={false} />}
+          </div>
+        ))}
+      </div>
+      {media.length > 1 && (
+        <>
+          <div className="hbv-dots">{media.map((_, k) => <i key={k} data-on={k === n || undefined} />)}</div>
+          {n > 0 && <button className="rv-nav l" onClick={() => to(n - 1)} aria-label="Previous slide"><Icon name="left" size={22} /></button>}
+          {n < media.length - 1 && <button className="rv-nav r" onClick={() => to(n + 1)} aria-label="Next slide"><Icon name="right" size={22} /></button>}
+        </>
+      )}
+    </>
+  );
+}
+
+/** A video that plays (with sound when the browser allows, else muted) while it is the slide on screen. */
+function Vid({ src, poster, active }: { src: string; poster?: string | null; active: boolean }) {
+  const v = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const el = v.current;
+    if (!el) return;
+    if (!active) { el.pause(); return; }
+    el.play().catch(() => { el.muted = true; el.play().catch(() => {}); });
+  }, [active]);
+  return <video ref={v} src={src} poster={poster ?? undefined} controls playsInline loop preload="metadata" />;
+}
+
+/** Telegram, the way Telegram shows a channel post: media on top, the text under it, the time in the corner. */
+function TgBubble({ g }: { g: G }) {
+  const m = g.media[0];
+  return (
+    <div className="hbv-tg">
+      <div className="hbv-tg-b">
+        {m && (m.kind === "video" ? <video src={m.url} poster={m.poster ?? undefined} controls playsInline /> : <img src={m.url} alt="" />)}
+        {g.text && <p>{g.text}</p>}
+        <span className="hbv-tg-t">{g.at ? new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" }).format(g.at) : ""}</span>
+      </div>
+    </div>
+  );
+}
+
+// ---------- Time picker for things the poster doesn't schedule (stories, Telegram, email) ----------
+
+function TimeSheet({ title, now, at, hint, onSave, onClose }: { title: string; now: number; at: number | null; hint: string; onSave: (at: number) => Promise<void>; onClose: () => void }) {
+  const today = romeDay(now);
+  const [day, setDay] = useState(at ? romeDay(at) : today);
+  const [time, setTime] = useState(at ? new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" }).format(at) : "18:00");
+  const [busy, setBusy] = useState(false);
+  const days = Array.from({ length: 28 }, (_, k) => plusDays(today, k));
+  const ms = /^\d\d:\d\d$/.test(time) ? romeAt(day, time) : NaN;
+  const bad = !Number.isFinite(ms) || ms < now;
+  return (
+    <SheetBox title={title} onClose={onClose}>
+      <div className="sc-label">Day</div>
+      <div className="sc-days">
+        {days.map((x) => (
+          <button key={x} className="sc-day" aria-pressed={day === x} onClick={() => setDay(x)}>
+            <b>{x === today ? "Today" : x === plusDays(today, 1) ? "Tmrw" : dayLabel(x).split(" ")[0]}</b>
+            <span>{dayLabel(x).split(" ").slice(1).join(" ")}</span>
+          </button>
+        ))}
+      </div>
+      <div className="sc-label">Time <span className="faint">(Rome)</span></div>
+      <div className="sc-times">
+        {["09:00", "13:00", "18:00", "21:00"].map((t) => (
+          <button key={t} className="sc-time" aria-pressed={time === t} onClick={() => setTime(t)}><b>{t}</b></button>
+        ))}
+        <label className="sc-time sc-other"><b>Other</b><input type="time" value={time} step={300} onChange={(e) => setTime(e.target.value)} aria-label="Other time" /></label>
+      </div>
+      {bad && <p className="sc-warn">Pick a time that is still ahead.</p>}
+      <p className="sc-foot">{hint}</p>
+      <button className="btn primary sc-go" disabled={bad || busy} onClick={async () => { setBusy(true); try { await onSave(ms); } finally { setBusy(false); } }}>
+        {busy ? <Spinner /> : `Schedule · ${relDay(day, now)}, ${time}`}
+      </button>
+    </SheetBox>
+  );
+}
+
+// ---------- Download and copy ----------
+
+type Toast = ReturnType<typeof useToast>;
+const isTouch = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+const safe = (s: string) => s.replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 50) || "tradr";
+
+async function download(g: G, toast: Toast) {
+  try {
+    const files = await Promise.all(g.media.map(async (m, k) => {
+      const blob = await (await fetch(m.url)).blob();
+      const ext = m.kind === "video" ? "mp4" : (m.url.match(/\.(png|jpe?g|webp)(\?|$)/i)?.[1] ?? "jpg");
+      return new File([blob], `${safe(g.title)}${g.media.length > 1 ? `-${String(k + 1).padStart(2, "0")}` : ""}.${ext}`, { type: blob.type });
+    }));
+    if (isTouch() && typeof navigator.canShare === "function" && navigator.canShare({ files })) {
+      await navigator.share({ files }).catch(() => {});
+      return;
+    }
+    for (const f of files) {
+      const u = URL.createObjectURL(f);
+      const a = document.createElement("a");
+      a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 10_000);
+    }
+  } catch { toast("Couldn't download. Try again.", { tone: "error" }); }
+}
+
+async function copy(text: string, toast: Toast) {
+  try { await navigator.clipboard.writeText(text); toast("Copied.", { ms: 1500 }); }
+  catch { toast("Couldn't copy. Select the text instead.", { tone: "error" }); }
+}
+
