@@ -350,7 +350,7 @@ async function darkRefs(n: number) {
     if (pool.length < n) pool.push(item(i));
   }
   const ours = posts.map((p) => ({ title: p.title, inspoId: (p as { inspoId?: string | null }).inspoId ?? null, image: JSON.stringify(p.variants).match(/https:[^"]+\.(?:png|jpg)/)?.[0] ?? null })).filter((p) => p.image);
-  console.log(JSON.stringify({ rule: "exact remakes only (Mohamed, 4 Dec): word for word, slide for slide, same font, size and layout on black; our ending slide is added by `carousel`",
+  console.log(JSON.stringify({ rule: "exact content, our look (Mohamed, 4-5 Dec): same words, order, slide count and diagrams as the original, always redone in our theme (black, white, Tradr green/red, Inter + mono, like the @tradr__app grid); explanatory posts first; our ending slide is added by `carousel`",
     openRequests, notExact, pool, needsFullSlides, skipped, oursPosted: ours }, null, 1));
 }
 

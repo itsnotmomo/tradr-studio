@@ -35,9 +35,12 @@ const TASTE: Partial<Record<`${HubPageId}:${TypeId}` | TypeId, Taste>> = {
     ],
   },
   "tradr_app:posts": {
-    intro: "Exact remakes of proven posts ONLY (your rule, 4 Dec): 2 per news run, the most liked saved posts first (TradeSpad, then TradeZella, zcfxtrading, the rest), copied word for word, slide for slide, then our ending slide. Never \"inspired by\". Full doc: docs/dark-carousels.md.",
+    intro: "Exact content, OUR look (your rule, 5 Dec): 2 per news run, the most liked saved posts first, explanatory ones first (how-tos, setups, concepts, charts, diagrams), copied exactly (same information, order, slides and diagrams) but always redone in our theme to match the @tradr__app grid, then our ending slide. Never \"inspired by\". Full doc: docs/dark-carousels.md.",
     rules: [
-      "Word for word, slide for slide: same font, same size, same layout on black, measured against the original.",
+      "Content exact: same words, same information, same order, same number of slides, same charts and diagrams.",
+      "Look always ours, like your grid: black background, white text, Tradr green (and red for loss) as accents, Inter and our mono font. A light, coloured or other-brand original is redone in our theme; charts and diagrams redrawn cleanly in our colours.",
+      "No other brand's logo, watermark or app screenshot.",
+      "Explanatory first (how-tos, setups, concepts, charts, step by step); few plain-text quote posts. Every fact and number checked.",
       "Then our usual ending slide: \"Join the first social media platform for traders\", QR, phone.",
       "Never \"inspired by\" or a new concept: the run refuses it.",
       "Skipped: already posted or drafted, marked No, facts or numbers no longer true, carousels without every slide saved (listed as \"needs full slides\").",
