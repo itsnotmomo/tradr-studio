@@ -70,7 +70,9 @@ export type NewsDraft = {
   /** #432.5: a clip reel's source (the real video it is cut from, never Instagram): who published it and the link. */
   source?: { name: string; handle?: string; url: string } | null;
   /** #432.5: the post a tradr__app carousel was remade from or inspired by (handle + link), shown in the viewer. */
-  ref?: { handle: string; url: string | null; image?: string | null; how: "exact" | "inspired"; inspoId?: string | null; requestId?: string | null } | null;
+  ref?: { handle: string; url: string | null; image?: string | null; how: "exact" | "inspired"; inspoId?: string | null; requestId?: string | null;
+    /** #432.8: the original's likes and every slide of it, so the viewer shows it next to ours, slide for slide. */
+    likes?: number | null; images?: string[] | null } | null;
   /** #432.5: no fixed news end slide (tradr__app carousels carry their own last slide). */
   noEnd?: boolean;
 };
