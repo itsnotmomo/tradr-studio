@@ -34,7 +34,7 @@ import { getNews, getNewsDesk, listNews, mutateNews, mutateNewsDesk, plannedPage
 import { LEGACY_PAGE, cleanHandle, pageReady, pagesOf, placementOn, splitMember } from "../../src/lib/pages";
 import { RELEASE_LEAD_MS } from "../../src/lib/reels";
 import { sendNtfy } from "../../src/lib/server/notify";
-import { endSlideOf, isReel, type NewsDraft } from "../../src/lib/news";
+import { endSlideOf, isReel, xCopyOn, type NewsDraft } from "../../src/lib/news";
 
 // POSTER_PROFILE: another profile folder, for tests on a COPY of the real one (24 Nov 2026).
 const PROFILE = process.env.POSTER_PROFILE || path.join(os.homedir(), "Library/Application Support/TradrMediaPoster");
@@ -69,8 +69,9 @@ function rome(ms: number) {
 
 async function files(d: NewsDraft) {
   const desk = await getNewsDesk();
-  // A Reel (24 Nov 2026) is its one video, with no end slide.
-  const end = isReel(d) ? null : endSlideOf(desk);
+  // A Reel (24 Nov 2026) is its one video, with no end slide. A draft with noEnd (the tradr__app exact remakes, #432.7)
+  // already carries its own ending slide: adding the news end slide again would post it twice.
+  const end = isReel(d) || d.noEnd ? null : endSlideOf(desk);
   const urls = [...d.slides.map((s) => s.url), ...(end ? [end.url] : [])];
   // Video slides go up as .mp4 (18 Nov 2026): Instagram's carousel and X both take them.
   const kinds = [...d.slides.map((s) => s.kind), ...(end ? ["image"] : [])];
@@ -497,7 +498,7 @@ async function work(ctx: BrowserContext, id: string) {
       await scheduleInstagram(page, d, slides, d.post!.igAt);
       await set({ igScheduledAt: Date.now() }, `Instagram scheduled for ${new Date(d.post!.igAt).toISOString()}`);
     }
-    if (d.xOff) log(id, "x: off for this draft (Instagram only), no tweet");
+    if (!xCopyOn(d)) log(id, d.xOff ? "x: off for this draft (Instagram only), no tweet" : "x: copy to X is off (X_COPY_ON = false), Instagram only");
     else if (!d.post!.tweetUrl) {
       step = "x";
       log(id, "x: posting");
@@ -510,7 +511,7 @@ async function work(ctx: BrowserContext, id: string) {
       x.history.push({ at: Date.now(), what: "Posted with the Post button" });
     });
     const p = (await getNews(id))!.post!;
-    await sendNtfy("News posted", `${d.title}\nInstagram goes live ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, dateStyle: "medium", timeStyle: "short" }).format(p.igAt)} (Rome).${isReel(d) ? "" : " Add the music."}\n${d.xOff ? "X: off (Instagram only)" : `Tweet: ${p.tweetUrl}`}`, `/news?id=${id}`).catch(() => {});
+    await sendNtfy("News posted", `${d.title}\nInstagram goes live ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, dateStyle: "medium", timeStyle: "short" }).format(p.igAt)} (Rome).${isReel(d) ? "" : " Add the music."}\n${!xCopyOn(d) ? "X: off (Instagram only)" : `Tweet: ${p.tweetUrl}`}`, `/news?id=${id}`).catch(() => {});
     log(id, "done");
   } catch (e) {
     const msg = (e as Error).message.split("\n")[0].slice(0, 400);
@@ -782,7 +783,15 @@ async function main() {
     const ids = await releasePlanned(true);
     const lead = process.argv[3] ? Number(process.argv[3]) : RELEASE_LEAD_MS;
     const all = await plannedReelIds(Date.now() + lead);
-    for (const id of all) { const d = await getNews(id); console.log(JSON.stringify({ id, title: d?.title, plan: d?.plan, post: d?.post ?? null, releaseNow: ids.includes(id) })); }
+    const desk = await getNewsDesk();
+    for (const id of all) {
+      const d = await getNews(id);
+      // #432.7: what would go to Instagram (slides in order, the end slide last), the caption, and whether X gets a copy.
+      const end = d && !isReel(d) && !d.noEnd ? endSlideOf(desk) : null;
+      const slides = d ? [...d.slides.map((x) => x.url), ...(end ? [end.url] : [])] : [];
+      console.log(JSON.stringify({ id, title: d?.title, kind: d ? (isReel(d) ? "reel" : "carousel") : null, plan: d?.plan, releaseAt: d?.plan ? new Date(d.plan.at - RELEASE_LEAD_MS).toISOString() : null,
+        igAt: d?.plan ? rome(d.plan.at) : null, post: d?.post ?? null, releaseNow: ids.includes(id), slides, caption: d?.caption, x: d && xCopyOn(d) ? "tweet goes out" : "off (Instagram only)" }));
+    }
     // Three pages (#380): what it would do with each page's reels (hand over, or leave to be posted by hand).
     const pr = await releasePlannedPages(true, lead);
     for (const m of [...pr.released, ...pr.byHand]) {

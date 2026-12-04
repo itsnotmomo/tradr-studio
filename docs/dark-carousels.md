@@ -1,4 +1,4 @@
-# tradr__app dark carousels: style doc (#432.5, 4 Dec 2026; rule #432.7, 4 Dec)
+# tradr__app dark carousels: style doc (#432.5, 4 Dec 2026; rule and captions #432.7, 4 Dec)
 
 ## THE RULE (Mohamed, 4 Dec 2026): exact remakes of proven posts ONLY
 - Every tradr__app carousel is an **exact remake** of a saved post that already proved itself: the most liked first,
@@ -10,11 +10,31 @@
   slide (listed in the run summary as "needs full slides"), posts whose facts or numbers are no longer true, posts that
   can't be copied 1:1 (a photo of a person, their own app or brand on the slide). `desk.ts darkskip` keeps the list.
 - Each draft keeps the original (handle, link, likes, every slide, exact) and the viewer shows it next to ours.
-- 2 per news run (08:00, 17:00). Caption: one short line + "Idea: @handle" + #mindset #trading #trader #tradr
-  #motivation. Nothing is scheduled or posted.
+- 2 per news run (08:00, 17:00). Caption in HIS style (see "Captions" below). Nothing is scheduled or posted.
+- X: tradr__app posts no longer send a copy to X (Mohamed, 4 Dec 2026). Instagram only.
 - TradeSpad's black squares: Fira Mono (scripts/news/fonts, `FiraMono` in base.css), white on #000, ~43.9 px,
   line-height ~63 px, left edge x≈94, slashed zero (`font-feature-settings: "zero" 1`), a dimmed word #555.
   Measured against the original to within ~4 px before it's saved.
+
+## Captions: his style (#432.7, read from all 46 of his Oct–Nov tradr__app posts)
+Every one of his captions is three parts, separated by a blank line (src/lib/caption.ts `tradrAppCaption`; `desk.ts
+carousel` refuses any other shape):
+1. **His line**: 1–2 short lines (sometimes 3–4 short paragraphs on a list or roadmap post) that react to the post or
+   add the punchline, in the reader's voice. Plain, warm, a bit cheeky; often a short sentence like "I promise.",
+   "Trust the process.", "Less is more, especially in trading.", "Where are you at?" (a question to comment on),
+   "Read that again.". An emoji at most, sometimes ❤️‍🩹. Never repeats the slide word for word; never about the app.
+2. **The Tradr line, word for word, every time** (this is how Tradr is mentioned, and the call to action):
+   "Tradr is the first Social Trading Platform on the internet. Track your trades, connect with traders and monetize
+   your skill. Link in bio."
+3. **The same 5 hashtags, every time**: `#mindset #trading #trader #tradr #motivation`.
+- No source credit ("Idea: @handle"): his captions never had one, even on the 3 posts made from a reference.
+- Length: about 150–250 characters in all for most posts; the longer ones only on list/roadmap posts.
+- Example (his "trading will work out", 27 Oct):
+  > I promise.
+  >
+  > Tradr is the first Social Trading Platform on the internet. Track your trades, connect with traders and monetize your skill. Link in bio.
+  >
+  > #mindset #trading #trader #tradr #motivation
 
 The rest of this page is the older background (what his own posts looked like); where it differs, THE RULE wins.
 
@@ -47,7 +67,7 @@ he chose (zcfxtrading, tradezella, tradespad; they allowed remakes). Shown in Tr
   the same and it's obviously an example. No profit promises, never the word "signal", no guru talk.
 - No faded/half-visible text as the main content; a fade is allowed only as a deliberate echo (the "Trading will work
   out" repeated list).
-- Caption: one short line + "Idea: @handle" + #mindset #trading #trader #tradr #motivation.
+- Caption: his style (see "Captions" above): his line + the Tradr line + the 5 hashtags. No "Idea: @handle".
 - Don't remake a reference already remade (the old Studio's Posts and earlier drafts are tracked: `desk.ts darkrefs`).
 - Readable on a phone: open every slide at full size, then at 360 px wide; nothing under ~22 px at 1080.
 

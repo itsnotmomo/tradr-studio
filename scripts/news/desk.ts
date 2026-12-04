@@ -35,6 +35,7 @@ import { sendPush } from "./push";
 import type { EndOption, NewsDraft, NewsSlide } from "@/lib/news";
 import { listInspo, listPosts, listRequests, mutateRequest } from "@/lib/server/store";
 import { INSPO_ACCOUNT_ORDER, isHubPageId } from "@/lib/hub";
+import { tradrAppCaptionProblems } from "@/lib/caption";
 import { renderEnds, renderSpec, type Spec } from "./render";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -206,7 +207,7 @@ async function readSkip(): Promise<Record<string, string>> {
 const shortcodeOf = (url?: string | null) => url?.match(/instagram\.com\/(?:p|reel)\/([^/?#]+)/)?.[1] ?? null;
 
 /** #432.7 (Mohamed, 4 Dec): a tradr__app carousel is an exact remake of a proven post, never "inspired": the original's
- *  link, likes and every slide must be on the ref, one slide of ours per slide of theirs, the caption credits it, and our
+ *  link, likes and every slide must be on the ref, one slide of ours per slide of theirs, the caption follows his pattern, and our
  *  usual ending slide (the chosen news end slide) is added after. */
 async function exactCheck(raw: { slides: string[]; caption: string; ref?: NewsDraft["ref"] }, dir: string) {
   const r = raw.ref;
@@ -218,7 +219,8 @@ async function exactCheck(raw: { slides: string[]; caption: string; ref?: NewsDr
   if (!r.inspoId) errs.push("ref.inspoId");
   if (!Array.isArray(r.images) || !r.images.length) errs.push("ref.images (every slide of the original)");
   else if (raw.slides.length !== r.images.length) errs.push(`${raw.slides.length} slides for ${r.images.length} original slides: one for one (our ending slide is added by itself)`);
-  if (!raw.caption.includes(`Idea: @${String(r.handle).replace(/^@/, "")}`)) errs.push(`caption must credit "Idea: @${r.handle}"`);
+  // #432.7: his caption pattern (his line + the Tradr line with "Link in bio." + 5 hashtags), no "Idea: @handle".
+  errs.push(...tradrAppCaptionProblems(raw.caption));
   if (r.inspoId) {
     const i = (await listInspo()).find((x) => x.id === r.inspoId);
     if (!i) errs.push("ref.inspoId not found in Inspiration");
@@ -270,7 +272,7 @@ async function carousel(jsonPath: string) {
   }
   const bestAt = raw.bestTime ? new Date(raw.bestTime.at).getTime() : NaN;
   const fields = {
-    title: raw.title.trim(), tag: raw.tag || "", slides, caption: raw.caption.trim(), x: (raw.x || "").trim(), xOff: !raw.x?.trim() || undefined,
+    title: raw.title.trim(), tag: raw.tag || "", slides, caption: raw.caption.trim(), x: (raw.x || "").trim(), xOff: !raw.x?.trim() || raw.home === "tradr_app" || undefined,
     sources: raw.sources || [], photos: [], confirmed: [], reported: [],
     bestTime: Number.isFinite(bestAt) ? { at: bestAt, why: String(raw.bestTime?.why || "").slice(0, 200) } : null,
     ...(raw.scout ? { scout: true } : {}), ...ex,

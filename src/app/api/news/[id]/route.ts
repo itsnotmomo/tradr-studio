@@ -1,5 +1,5 @@
 import { body, route } from "@/lib/server/api";
-import { IG_MAX_LEAD_MS, IG_MIN_LEAD_MS } from "@/lib/news";
+import { IG_MAX_LEAD_MS, IG_MIN_LEAD_MS, X_COPY_ON } from "@/lib/news";
 import { deleteNews, getNews, getNewsDesk, mutateNews, plannedPageMembers, plannedReelIds, UserError } from "@/lib/server/store";
 import { isLook, PLAN_MIN_LEAD_MS, romeAt, slotAt, slotTimes } from "@/lib/reels";
 import { LEGACY_PAGE, pagesOf, pageTimes } from "@/lib/pages";
@@ -99,6 +99,8 @@ export const POST = route<Ctx>(async (req, { params }) => {
           if (igAt - now > IG_MAX_LEAD_MS) throw new UserError("Instagram schedules at most 29 days ahead. Pick an earlier time.");
         } else igAt = Math.ceil((now + 24 * 3600e3) / 300e3) * 300e3;
         d.post = { state: "queued", requestedAt: now, igAt, igScheduledAt: keep?.igScheduledAt ?? null, tweetUrl, error: null, updatedAt: now };
+        // X copy is off (Mohamed, 4 Dec 2026): recorded on the draft too, so it reads "Instagram only".
+        if (!X_COPY_ON && !d.xOff) d.xOff = true;
         if (d.plan && d.plan.at !== igAt) d.plan = null;
         if (d.status !== "approved") { d.status = "approved"; d.approvedAt = now; }
         d.history.push({ at: now, what: keep ? "Post retried" : again ? "Post pressed again (Instagram rescheduled)" : "Post pressed" });
@@ -157,6 +159,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
         const to = b.time ? `${b.day} ${b.time} Rome` : `${b.day} slot ${planSlot + 1}`;
         d.plan = b.time ? { day: b.day!, slot: planSlot, at: planAt, time: b.time } : { day: b.day!, slot: planSlot, at: planAt };
         d.placed = null;
+        if (!X_COPY_ON && !d.xOff) d.xOff = true; // Instagram only (X copy off, 4 Dec 2026)
         if (d.status !== "approved") { d.status = "approved"; d.approvedAt = now; }
         d.history.push({ at: now, what: from ? `Moved in the planner (${from} → ${to})` : `Planned for ${to}` });
         break;

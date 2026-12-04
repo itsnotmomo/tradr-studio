@@ -97,6 +97,11 @@ export type ReelPage = {
 export const isReel = (d: Pick<NewsDraft, "kind">) => d.kind === "reel";
 /** Whether a draft belongs on a platform's board (an X-off draft is Instagram only). */
 export const onPlatform = (d: Pick<NewsDraft, "xOff">, p: Platform) => !(p === "x" && d.xOff);
+/** X copy of tradr__app posts: OFF (Mohamed, 4 Dec 2026, #432.7). The poster schedules Instagram only and never
+ *  tweets. The X code is kept: set this to true to turn the copy back on (each draft's own xOff still applies). */
+export const X_COPY_ON = false;
+/** Whether the poster sends this draft's tweet. */
+export const xCopyOn = (d: Pick<NewsDraft, "xOff">) => X_COPY_ON && !d.xOff;
 
 export type NewsEdit = { at: number; field: "caption" | "x" | "slide"; slide?: number; before: string; after: string };
 
