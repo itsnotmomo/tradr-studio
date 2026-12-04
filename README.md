@@ -1,4 +1,42 @@
-# Tradr Studio
+# Tradr Media (Tradr Studio)
+
+## Tradr Media v3 (#432, 4 Dec 2026): a showroom plus scheduling
+
+All creation and changes happen in Tradr HQ, where Mohamed talks with Sara. Tradr Media shows everything clearly,
+schedules posts and reels, and keeps track of what went out. Nothing is edited here.
+
+- **Pages → channels → a gallery per content type** (`src/lib/hub.ts` is the one place that lists them):
+  `tradr__app` (Instagram: Stories · Posts · Reels · Highlights), `range.fx` (Instagram, plus Telegram: Group posts ·
+  Bot · DMs), `tradr markets` (Instagram), `newsletter` (Monday Brief · Thursday email). URLs: `/tradr-app/reels`,
+  `/range-fx/group`, `/tradr-markets/posts`, `/newsletter/monday`. Tradr Markets' handle is one line in `hub.ts`.
+- **Three states only:** Draft · Scheduled · Posted. Posted = Mohamed marked it, or the poster posted it. Tradr Media never
+  reads Instagram, Telegram or Resend to check.
+- **Where things live:** reels and carousels are the news drafts (`news` hash) as before, so the poster
+  (`me.tradr.media-poster`) and every scheduled reel are untouched. A draft's gallery is its `home` page, else: a reel →
+  tradr__app; a carousel → tradr__app if it was posted or scheduled there, otherwise tradr markets (the old news drafts).
+  Stories, highlights, Telegram posts and emails are **items** (`items` hash, `src/lib/items.ts`), scheduled and marked by
+  hand (`/api/items/<id>`). Posts are scheduled with the same sheet and `plan` as reels (the poster hands them to
+  Instagram's scheduler 2 h before; pages not set up show "post it by hand").
+- **Inspiration:** the Inspo archive, sorted into pages by account (`INSPO_ACCOUNT_PAGE` in `hub.ts`) and into types by
+  format. The three buttons save a **request** (`requests` hash).
+- **Taste:** Mohamed's rules per content type, read only, in `src/lib/taste.ts`.
+- Old URLs (`/reels`, `/schedule`, `/instagram`, `/news`, `/x`, `/style`, `/more`) redirect to their gallery; `?id=` opens the item.
+
+### Reading requests (Sara)
+
+```sh
+npx tsx --env-file=.env.local --conditions=react-server scripts/media/requests.ts          # open requests
+npx tsx --env-file=.env.local --conditions=react-server scripts/media/requests.ts json     # the same, as JSON
+npx tsx --env-file=.env.local --conditions=react-server scripts/media/requests.ts done <id>  # mark one done
+```
+
+Each request has: `mode` (exact / changes / own), `note`, `page`, `type`, `status`, and `ref` (the inspiration item:
+Instagram link, account, description, image). Signed in, the same list is `GET /api/requests?status=open`.
+
+### Adding content (Sara, from HQ)
+
+New items: `createItem` in `src/lib/server/store.ts` (see `scripts/media/import-432.ts` for the shape: page, type, title,
+text, media on Vercel Blob, state). New reels and carousels: as before (`scripts/news/desk.ts`), with `home` set to the page id.
 
 Private Instagram content platform for Tradr's English Instagram account, @tradr__app.
 One user, one email. Every post is a carousel, ending with the Tradr slide.
