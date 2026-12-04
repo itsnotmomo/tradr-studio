@@ -12,6 +12,7 @@ import { romeAt, romeDay } from "@/lib/reels";
 import { STATE_LABEL, TYPE_ONE, POSTER_TYPES, type HubPage } from "@/lib/hub";
 import type { NewsDraft } from "@/lib/news";
 import type { ItemMedia } from "@/lib/items";
+import { NEWSLETTER, isNewsletter } from "@/lib/newsletter";
 import { ctxOf, useActs, type G, type HubData } from "./data";
 import { dayLabel, dayTime, plusDays, relDay } from "./fmt";
 
@@ -20,10 +21,10 @@ type Props = { list: G[]; id: string; page: HubPage; now: number; drafts: NewsDr
 export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: Props) {
   const i = Math.max(0, list.findIndex((g) => g.id === id));
   const g = list[i];
-  const { actNews, actItem } = useActs();
+  const { actNews, actItem, actEmail } = useActs();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | "schedule" | "time" | "trash">(null);
+  const [sheet, setSheet] = useState<null | "schedule" | "time" | "trash" | "approve">(null);
   const [capFor, setCapFor] = useState<string | null>(null);
   const capOpen = capFor === id;
   const c = useMemo(() => ctxOf(data, now), [data, now]);
@@ -82,16 +83,26 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
       if (ok) toast("Posted mark removed.", { ms: 1600 });
     }) };
     const primary: A[] = [], rest: A[] = [];
-    if (g.state === "draft") primary.push(schedule, posted);
+    // A routine's newsletter (#432.3/.4): only Approve (= send at its time) and Unschedule. No manual times or marks.
+    const nl = !!(item && isNewsletter(item.type) && item.broadcastId);
+    if (nl) {
+      if (g.state === "draft" && !item!.missedAt) primary.push({ key: "approve", label: "Approve", icon: "send", tone: "good", onClick: () => setSheet("approve") });
+      else if (g.state === "scheduled") primary.push({ key: "unschedule", label: "Unschedule", icon: "undo", onClick: () => run("unschedule", async () => {
+        const ok = await actEmail(item!, "unschedule");
+        if (ok) toast("Unscheduled: cancelled in Resend. It's a draft again.", { ms: 2500 });
+      }) });
+    } else if (g.state === "draft") primary.push(schedule, posted);
     else if (g.state === "scheduled" && !g.handed) { primary.push(schedule, unschedule); rest.push(posted); }
     else if (g.state === "posted" && g.markedByHand) rest.push(notPosted);
     if (g.media.length) rest.push({ key: "dl", label: g.media.length > 1 ? `Download ${g.media.length}` : "Download", icon: "download", onClick: () => run("dl", () => download(g, toast)) });
     if (g.text) rest.push({ key: "copy", label: g.type === "monday" || g.type === "thursday" ? "Copy subject" : "Copy text", icon: "copy", onClick: () => copy(g.text, toast) });
-    if (!g.handed) rest.push({ key: "trash", label: "Trash", icon: "trash", tone: "danger", onClick: () => setSheet("trash") });
+    if (!g.handed && !(nl && g.state === "scheduled")) rest.push({ key: "trash", label: "Trash", icon: "trash", tone: "danger", onClick: () => setSheet("trash") });
     return { primary, rest };
   })();
 
-  const where = g.state === "scheduled" && g.at ? `${dayTime(g.at, now)} Rome` : g.state === "posted" ? (g.at ? dayLabel(romeDay(g.at)) : "date not recorded") : "not scheduled";
+  const nlSend = item && isNewsletter(item.type) && item.broadcastId && item.sendAt ? item.sendAt : null;
+  const where = g.state === "scheduled" && g.at ? `${dayTime(g.at, now)} Rome` : g.state === "posted" ? (g.at ? dayLabel(romeDay(g.at)) : "date not recorded")
+    : nlSend ? (item!.missedAt ? `was for ${dayTime(nlSend, now)}` : `for ${dayTime(nlSend, now)} Rome, once approved`) : "not scheduled";
   const email = g.type === "monday" || g.type === "thursday";
   const tg = g.type === "group" || g.type === "bot" || g.type === "dms";
 
@@ -172,6 +183,20 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
             : "Newsletter sending isn't built here yet: Tradr Media keeps the time and you send it from Resend, then mark it posted."}
           onSave={async (at) => { const ok = await actItem(item, "schedule", { at }); if (ok) { toast(`Scheduled ${dayTime(at, now)} Rome.`, { ms: 2000 }); setSheet(null); } }}
           onClose={() => setSheet(null)} />
+      )}
+      {sheet === "approve" && item && item.sendAt && (
+        <SheetBox title={`Approve this ${NEWSLETTER[item.type as "monday" | "thursday"].name}?`} onClose={() => setSheet(null)}>
+          <p className="text-[14px] muted mb-2">Approve = your OK to send this exact email. Resend sends it <b>{dayTime(item.sendAt, now)} Rome</b> to <b>{item.test ? "the test audience only" : "All contacts"}</b>.</p>
+          <p className="text-[13px] muted mb-4">Until then you can Unschedule it here and nothing goes out.</p>
+          <div className="flex gap-2 justify-end">
+            <button className="btn" onClick={() => setSheet(null)}>Cancel</button>
+            <button className="btn primary" disabled={busy === "approve"} onClick={() => run("approve", async () => {
+              const ok = await actEmail(item, "approve");
+              setSheet(null);
+              if (ok) toast(`Approved. Scheduled for ${dayTime(item.sendAt!, now)} Rome.`, { ms: 3000 });
+            })}>{busy === "approve" ? <Spinner /> : "Approve and schedule"}</button>
+          </div>
+        </SheetBox>
       )}
       {sheet === "trash" && (
         <Confirm title="Move to Trash?" body="It leaves this gallery. Restore it any time from Trash." action="Move to Trash"

@@ -8,8 +8,8 @@ export type ChannelId = "instagram" | "telegram" | "email";
 export type TypeId = "stories" | "posts" | "reels" | "highlights" | "group" | "bot" | "dms" | "monday" | "thursday";
 export type ItemState = "draft" | "scheduled" | "posted";
 
-/** Tradr Markets' Instagram handle is not known yet (4 Dec 2026). Fill it in here when it is. */
-export const TRADR_MARKETS_HANDLE = "";
+/** Tradr Markets' Instagram handle (Mohamed, 4 Dec 2026: all lowercase). */
+export const TRADR_MARKETS_HANDLE = "tradrmarkets";
 
 export type HubChannel = { id: ChannelId; label: string; types: TypeId[]; facts?: string[] };
 export type HubPage = {
