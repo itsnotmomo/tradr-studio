@@ -28,7 +28,7 @@ import { put } from "@vercel/blob";
 import {
   createNews, createSuggestion, deleteNews, getNews, getNewsDesk, listNews, listSuggestions, mutateNews, mutateNewsDesk, mutateSuggestion, uid,
 } from "@/lib/server/store";
-import { sendNtfy } from "@/lib/server/notify";
+import { sendPush } from "./push";
 import type { EndOption, NewsDraft, NewsSlide } from "@/lib/news";
 import { listInspo, listPosts, listRequests, mutateRequest } from "@/lib/server/store";
 import { isHubPageId } from "@/lib/hub";
@@ -436,8 +436,8 @@ async function main() {
     case "notify": {
       const [title, msg, p = "/instagram"] = args;
       if (!title || !msg) throw new Error('notify "<title>" "<message>" [path]');
-      await sendNtfy(title, msg, p);
-      console.log("sent");
+      // #432.5: through Tradr Media on Vercel first (the Mac's ntfy allowance can run out), then from the Mac.
+      console.log(await sendPush(title, msg, p));
       break;
     }
     case "weekly-due": {
@@ -448,7 +448,7 @@ async function main() {
     case "weekly": {
       const text = args.join(" ").trim();
       if (!text) throw new Error('weekly "<five lines>"');
-      await sendNtfy("Tradr News: what I learned this week", text.slice(0, 3500), "/style");
+      await sendPush("Tradr News: what I learned this week", text.slice(0, 3500), "/tradr-markets/posts");
       await mutateNewsDesk((d) => { d.weeklyAt = Date.now(); });
       console.log("weekly sent");
       break;

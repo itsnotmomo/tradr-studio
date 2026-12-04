@@ -75,6 +75,11 @@ note_sara() {
   if (( rc == 0 )); then say "note to Sara: left ($1)"; else say "note to Sara failed (exit $rc): ${${out//$'\n'/ }[1,300]}"; fi
   return 0
 }
+# #432.5 (Mohamed, 4 Dec 2026): every run ends with a push to HIS phone (text only), sent by this script, not by the
+# model: "N new drafts ready" + page · title lines, or why nothing was made, or that the run failed. Through Tradr Media
+# on Vercel first (scripts/news/push.ts). The topic and secrets are never written to the logs.
+push_phone() { local f=$(mktemp -t scout-push) rc; ( limit 90 npx tsx --env-file=.env.local --conditions=react-server scripts/news/push.ts "$@" ) >"$f" 2>&1
+  rc=$?; if (( rc == 0 )); then say "push to Mohamed: $(tail -n 1 "$f")"; else say "push to Mohamed FAILED: $(tail -n 1 "$f" | cut -c1-200)"; fi; rm -f "$f"; return 0; }
 # leave_note done|failed <exit code> <run start, s> <run log> <slot> [why]. SCOUT_UNTIL (ms) bounds a preview.
 leave_note() {
   if [[ $1 == done ]]; then
@@ -165,10 +170,11 @@ after=$(desk last-run 2>/dev/null || print 0)
 if (( code == 0 && after > before )); then
   say "done ($(( ($(date +%s) - $(cat "$LAST")) / 60 )) min)"
   [[ -n $slot_key ]] && touch "$STATE/done-$slot_key"
+  push_phone batch $(( $(cat "$LAST") * 1000 )) $slot
   leave_note done $code "$(cat "$LAST")" "$runlog" $slot
 else
   say "FAILED (exit $code, summary $( (( after > before )) && print written || print 'not written'))"
-  desk notify "Tradr News" "The $slot news run didn't finish (exit $code). Log: $runlog" "/tradr-markets/posts" >/dev/null 2>&1
+  push_phone failed $slot "exit $code, summary $( (( after > before )) && print written || print 'not written')"
   leave_note failed $code "$(cat "$LAST")" "$runlog" $slot "summary $( (( after > before )) && print written || print 'not written')"
 fi
 # #432.5: delete what a run leaves behind on this 8 GB Mac (Remotion bundles, clip downloads, Playwright temp), then log
