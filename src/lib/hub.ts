@@ -64,6 +64,8 @@ export const TYPE_ONE: Record<TypeId, string> = {
   stories: "story set", posts: "post", reels: "reel", highlights: "highlight",
   group: "group post", bot: "bot message", dms: "DM", monday: "Monday Brief", thursday: "Thursday email",
 };
+/** A type's name inside a sentence ("no reels yet", but "no Monday Brief yet"). */
+export const typeInText = (t: TypeId) => (t === "monday" || t === "thursday" ? TYPE_LABEL[t] : TYPE_LABEL[t].toLowerCase());
 export const STATE_LABEL: Record<ItemState, string> = { draft: "Draft", scheduled: "Scheduled", posted: "Posted" };
 
 /** Posts and reels are scheduled through the Mac's poster (Instagram's own scheduler); the rest are tracked by hand. */

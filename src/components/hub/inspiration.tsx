@@ -11,7 +11,7 @@ import { Spinner, n } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { SheetBox } from "@/components/media/reels";
-import { REQUEST_LABEL, TYPE_LABEL, type HubPage, type RequestMode, type TypeId } from "@/lib/hub";
+import { REQUEST_LABEL, TYPE_LABEL, typeInText, type HubPage, type RequestMode, type TypeId } from "@/lib/hub";
 import type { MediaRequest } from "@/lib/items";
 import { useActs } from "./data";
 
@@ -34,9 +34,9 @@ export function Inspiration({ page, type, requests }: { page: HubPage; type: Typ
   return (
     <section className="hb-insp" aria-label="Inspiration">
       <h2 className="hb-h2">Inspiration · {TYPE_LABEL[type]}</h2>
-      <p className="hb-sub">Other people&apos;s {TYPE_LABEL[type].toLowerCase()}. Pick one and Sara&apos;s team makes it in HQ.</p>
+      <p className="hb-sub">Other people&apos;s {typeInText(type)}. Pick one and Sara&apos;s team makes it in HQ.</p>
       {isLoading ? <div className="hb-loading"><Spinner /></div> : !items.length ? (
-        <div className="hb-empty small">Nothing collected yet for {TYPE_LABEL[type].toLowerCase()} on {page.name}. Send Sara screenshots or links in HQ and they&apos;ll show here.</div>
+        <div className="hb-empty small">Nothing collected yet for {typeInText(type)} on {page.name}. Send Sara screenshots or links in HQ and they&apos;ll show here.</div>
       ) : (
         <>
           <div className={`hb-igrid${tall ? " tall" : ""}`}>

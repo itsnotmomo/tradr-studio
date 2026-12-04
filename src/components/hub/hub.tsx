@@ -11,7 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Spinner } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { romeDay } from "@/lib/reels";
-import { HUB_PAGES, STATE_LABEL, TYPE_LABEL, TYPE_ONE, channelOf, hrefOf, pageById, typesOf, type HubPage, type ItemState, type TypeId } from "@/lib/hub";
+import { HUB_PAGES, STATE_LABEL, TYPE_LABEL, TYPE_ONE, typeInText, channelOf, hrefOf, pageById, typesOf, type HubPage, type ItemState, type TypeId } from "@/lib/hub";
 import { tasteFor } from "@/lib/taste";
 import { galleryOf, locate, sortG, useHub, useNow, type G } from "./data";
 import { Viewer } from "./viewer";
@@ -217,7 +217,7 @@ function Empty({ page, type, filter }: { page: HubPage; type: TypeId; filter: Fi
   if (filter !== "all") return <div className="hb-empty">Nothing {STATE_LABEL[filter].toLowerCase()} here.</div>;
   return (
     <div className="hb-empty">
-      <b>No {TYPE_LABEL[type].toLowerCase()} yet on {page.name}.</b>
+      <b>No {typeInText(type)} yet on {page.name}.</b>
       <span>Sara adds them here once they&apos;re made in HQ{type === "posts" || type === "reels" || type === "stories" || type === "highlights" ? ", or from screenshots and files you send her" : ""}.</span>
     </div>
   );
