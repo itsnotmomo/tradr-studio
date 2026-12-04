@@ -23,7 +23,8 @@
 //   darkskip <shortcode> "<why>"   #432.7: never remake this post (he made it himself / facts no longer true); kept in .news/dark-skip.json
 //   reqdone <requestId> <draftId>  #432.5: an Inspiration request was made into that draft
 // Specs may carry (#432.5) "home": page id (tradr_social = tradr markets, tradr_app), "source": {name, handle?, url}
-// (clip reels), "ref": {handle, url, image?, how: "exact", inspoId?, requestId?, likes, images[]} (remakes; "inspired" is refused).
+// (clip reels), "ref": {handle, url, image?, how: "exact", inspoId?, requestId?, likes, images[], ownEnd?} (remakes; "inspired"
+// is refused; ownEnd = their last slide is their own ad, replaced by our ending slide).
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -35,6 +36,7 @@ import { sendPush } from "./push";
 import type { EndOption, NewsDraft, NewsSlide } from "@/lib/news";
 import { listInspo, listPosts, listRequests, mutateRequest } from "@/lib/server/store";
 import { INSPO_ACCOUNT_ORDER, isHubPageId } from "@/lib/hub";
+import { tradrAppCaptionProblems } from "@/lib/caption";
 import { renderEnds, renderSpec, type Spec } from "./render";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -59,7 +61,8 @@ function extras(raw: Extras) {
     if (raw.ref.how !== "exact") throw new Error('ref.how must be "exact": only exact remakes are made (Mohamed, 4 Dec), never "inspired"');
     out.ref = { handle: String(raw.ref.handle).replace(/^@/, ""), url: raw.ref.url ?? null, image: raw.ref.image ?? null, how: "exact", inspoId: raw.ref.inspoId ?? null, requestId: raw.ref.requestId ?? null,
       likes: typeof raw.ref.likes === "number" ? raw.ref.likes : null,
-      images: Array.isArray(raw.ref.images) ? raw.ref.images.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 20) : null };
+      images: Array.isArray(raw.ref.images) ? raw.ref.images.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 20) : null,
+      ...(raw.ref.ownEnd ? { ownEnd: true } : {}) };
   }
   if (raw.noEnd) out.noEnd = true;
   return out;
@@ -206,7 +209,7 @@ async function readSkip(): Promise<Record<string, string>> {
 const shortcodeOf = (url?: string | null) => url?.match(/instagram\.com\/(?:p|reel)\/([^/?#]+)/)?.[1] ?? null;
 
 /** #432.7 (Mohamed, 4 Dec): a tradr__app carousel is an exact remake of a proven post, never "inspired": the original's
- *  link, likes and every slide must be on the ref, one slide of ours per slide of theirs, the caption credits it, and our
+ *  link, likes and every slide must be on the ref, one slide of ours per slide of theirs, the caption follows his pattern, and our
  *  usual ending slide (the chosen news end slide) is added after. */
 async function exactCheck(raw: { slides: string[]; caption: string; ref?: NewsDraft["ref"] }, dir: string) {
   const r = raw.ref;
@@ -217,8 +220,13 @@ async function exactCheck(raw: { slides: string[]; caption: string; ref?: NewsDr
   if (typeof r.likes !== "number") errs.push("ref.likes");
   if (!r.inspoId) errs.push("ref.inspoId");
   if (!Array.isArray(r.images) || !r.images.length) errs.push("ref.images (every slide of the original)");
-  else if (raw.slides.length !== r.images.length) errs.push(`${raw.slides.length} slides for ${r.images.length} original slides: one for one (our ending slide is added by itself)`);
-  if (!raw.caption.includes(`Idea: @${String(r.handle).replace(/^@/, "")}`)) errs.push(`caption must credit "Idea: @${r.handle}"`);
+  else {
+    // #432.7: when their last slide is their own app ad (ref.ownEnd), our ending slide takes its place.
+    const want = r.images.length - (r.ownEnd ? 1 : 0);
+    if (raw.slides.length !== want) errs.push(`${raw.slides.length} slides for ${want} original slides${r.ownEnd ? " (their last one, their ad, is replaced by our ending slide)" : ""}: one for one (our ending slide is added by itself)`);
+  }
+  // #432.7: his caption pattern (his line + the Tradr line with "Link in bio." + 5 hashtags), no "Idea: @handle".
+  errs.push(...tradrAppCaptionProblems(raw.caption));
   if (r.inspoId) {
     const i = (await listInspo()).find((x) => x.id === r.inspoId);
     if (!i) errs.push("ref.inspoId not found in Inspiration");
@@ -228,7 +236,8 @@ async function exactCheck(raw: { slides: string[]; caption: string; ref?: NewsDr
       const skip = (await readSkip())[i.shortcode ?? ""];
       if (skip) errs.push(`on the skip list: ${skip}`);
     }
-    const others = (await listNews()).filter((d) => d.ref && (d.ref.inspoId === r.inspoId || shortcodeOf(d.ref.url) === shortcodeOf(r.url)) && d.id !== (raw as { draftId?: string }).draftId);
+    // A draft in the Trash or rejected doesn't count (#432.7: the old "inspired" Futures vs CFDs was trashed).
+    const others = (await listNews()).filter((d) => !d.trashedAt && d.status !== "rejected" && d.ref && (d.ref.inspoId === r.inspoId || shortcodeOf(d.ref.url) === shortcodeOf(r.url)) && d.id !== (raw as { draftId?: string }).draftId);
     if (others.length) errs.push(`already drafted on tradr__app (${others.map((d) => d.id.slice(0, 8)).join(", ")})`);
   }
   if (errs.length) throw new Error("Not an exact remake: " + errs.join("; "));
@@ -270,7 +279,7 @@ async function carousel(jsonPath: string) {
   }
   const bestAt = raw.bestTime ? new Date(raw.bestTime.at).getTime() : NaN;
   const fields = {
-    title: raw.title.trim(), tag: raw.tag || "", slides, caption: raw.caption.trim(), x: (raw.x || "").trim(), xOff: !raw.x?.trim() || undefined,
+    title: raw.title.trim(), tag: raw.tag || "", slides, caption: raw.caption.trim(), x: (raw.x || "").trim(), xOff: !raw.x?.trim() || raw.home === "tradr_app" || undefined,
     sources: raw.sources || [], photos: [], confirmed: [], reported: [],
     bestTime: Number.isFinite(bestAt) ? { at: bestAt, why: String(raw.bestTime?.why || "").slice(0, 200) } : null,
     ...(raw.scout ? { scout: true } : {}), ...ex,

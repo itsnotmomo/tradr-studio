@@ -72,7 +72,9 @@ export type NewsDraft = {
   /** #432.5: the post a tradr__app carousel was remade from or inspired by (handle + link), shown in the viewer. */
   ref?: { handle: string; url: string | null; image?: string | null; how: "exact" | "inspired"; inspoId?: string | null; requestId?: string | null;
     /** #432.8: the original's likes and every slide of it, so the viewer shows it next to ours, slide for slide. */
-    likes?: number | null; images?: string[] | null } | null;
+    likes?: number | null; images?: string[] | null;
+    /** #432.7: the original's LAST slide is its own app ad / promo; ours puts our ending slide in its place. */
+    ownEnd?: boolean } | null;
   /** #432.5: no fixed news end slide (tradr__app carousels carry their own last slide). */
   noEnd?: boolean;
 };
@@ -97,6 +99,11 @@ export type ReelPage = {
 export const isReel = (d: Pick<NewsDraft, "kind">) => d.kind === "reel";
 /** Whether a draft belongs on a platform's board (an X-off draft is Instagram only). */
 export const onPlatform = (d: Pick<NewsDraft, "xOff">, p: Platform) => !(p === "x" && d.xOff);
+/** X copy of tradr__app posts: OFF (Mohamed, 4 Dec 2026, #432.7). The poster schedules Instagram only and never
+ *  tweets. The X code is kept: set this to true to turn the copy back on (each draft's own xOff still applies). */
+export const X_COPY_ON = false;
+/** Whether the poster sends this draft's tweet. */
+export const xCopyOn = (d: Pick<NewsDraft, "xOff">) => X_COPY_ON && !d.xOff;
 
 export type NewsEdit = { at: number; field: "caption" | "x" | "slide"; slide?: number; before: string; after: string };
 

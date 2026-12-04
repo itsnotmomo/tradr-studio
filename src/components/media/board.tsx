@@ -17,7 +17,7 @@ import { copyText } from "@/components/publish";
 import { api, fetcher } from "@/lib/client/api";
 import { imageFiles, toJpeg, uploadBlob } from "@/lib/client/upload";
 import {
-  IG_MAX_LEAD_MS, IG_MIN_LEAD_MS, endSlideOf, isReel, onPlatform, platformState, stateLabel, tabOf, xFailed, PLATFORM_STATE_LABEL,
+  IG_MAX_LEAD_MS, IG_MIN_LEAD_MS, endSlideOf, isReel, onPlatform, platformState, stateLabel, tabOf, xCopyOn, xFailed, PLATFORM_STATE_LABEL,
   type BoardTab, type NewsDesk, type NewsDraft, type NewsSlide, type NewsSuggestion, type Platform, type PlatformState,
 } from "@/lib/news";
 import { relTime } from "@/lib/time";
@@ -246,7 +246,7 @@ export function PostCard({ d, s, platform, reels = false, end, now, act, remove 
             onPost={async (igAt, label) => {
               if (await run("post", undefined, igAt == null ? undefined : { igAt })) {
                 setMode("view");
-                toast(`Sent to the poster. Instagram goes live ${label}; ${d.xOff ? "it doesn't go to X (Instagram only)" : d.post?.tweetUrl ? "the tweet already went out, so it isn't sent again" : "the tweet goes out now"}.`, { ms: 4000 });
+                toast(`Sent to the poster. Instagram goes live ${label}; ${!xCopyOn(d) ? "it doesn't go to X (Instagram only)" : d.post?.tweetUrl ? "the tweet already went out, so it isn't sent again" : "the tweet goes out now"}.`, { ms: 4000 });
               }
             }} />
         ) : mode === "changes" ? (
@@ -665,7 +665,7 @@ function PostWhen({ d, busy, onPost, onCancel }: {
           </label>
         )}
         <p className="text-[13px] muted">
-          {problem ? <span className="text-[var(--danger)]">{problem}</span> : <>Goes live <b className="text-[var(--ink)]">{label}</b> ({relTime(at, now)}). {tweeted ? "The tweet already went out, so it isn't sent again." : "The tweet goes out now."}</>}
+          {problem ? <span className="text-[var(--danger)]">{problem}</span> : <>Goes live <b className="text-[var(--ink)]">{label}</b> ({relTime(at, now)}). {!xCopyOn(d) ? "Instagram only (no X)." : tweeted ? "The tweet already went out, so it isn't sent again." : "The tweet goes out now."}</>}
         </p>
       </>}
       <div className="news-actions">
