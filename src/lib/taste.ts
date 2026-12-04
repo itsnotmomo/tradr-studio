@@ -35,10 +35,19 @@ const TASTE: Partial<Record<`${HubPageId}:${TypeId}` | TypeId, Taste>> = {
     ],
   },
   "tradr_app:posts": {
+    intro: "Dark carousels, 2 a day from the news run, each an exact remake of a reference post (zcfxtrading, tradezella, tradespad, or one of ours) or a new one inspired by it. Written from what you posted on @tradr__app. Full doc: docs/dark-carousels.md.",
     rules: [
+      "Trader life and trading truths in one look: a table, a list, a grid, a flow chart, a calendar, a line that hits. Relatable first.",
+      "For the audience, never about Tradr: no feature pitch, no \"download\".",
+      "1080x1350, near-black background (never grey). Inter for statements, monospace for lists and tables; small, calm type, white and dim grey.",
+      "Colour only as meaning: green = win / yes, red = loss / no. Nothing else coloured.",
+      "Centred, wide margins, no dead bands: the idea still reads on a small grid tile.",
+      "1 to 4 slides; one idea. A single strong slide is fine.",
+      "Tweet cards only in our own words (Tradr @tradr__app, real app icon), no made-up like or view counts.",
+      "The reference (handle and link) is saved with every draft and shown in the viewer; an exact remake credits \"Idea: @handle\" in the caption.",
+      "Never remake a reference twice. Inspiration requests (Make this exact / with changes / our own) are made in the next run.",
       "Pinned posts: 1080x1440, keep the top-right corner clear (Instagram's pin icon).",
-      "After the pins, posts are dark and green carousels.",
-      ...EVERY_POST,
+      "No promise of profit, never the word \"signal\", no gurus. Illustrative numbers only where obviously an example.",
     ],
   },
   "tradr_app:highlights": {
@@ -49,7 +58,7 @@ const TASTE: Partial<Record<`${HubPageId}:${TypeId}` | TypeId, Taste>> = {
     ],
   },
   "tradr_social:posts": {
-    intro: "News, in quantity.",
+    intro: "News, in quantity: about 3 carousels per news run (08:00 and 17:00 Rome) in the old news look, plus Pitches. Sources are shown with each post.",
     rules: [
       "News says when it happened and shows the proof (the dated report, the post, the filing) up front.",
       "Pick the sharp angle. Every claim sourced; accusations attributed.",
@@ -61,9 +70,14 @@ const TASTE: Partial<Record<`${HubPageId}:${TypeId}` | TypeId, Taste>> = {
     ],
   },
   "tradr_social:reels": {
+    intro: "News clip reels: 1 per news run (08:00 and 17:00 Rome).",
     rules: [
-      "A viral clip goes out as a real 9:16 reel: the full native video, original sound, small bottom headline.",
-      ...REELS,
+      "A real clip of something that happened (Congress hearings, Trump, Jensen Huang, Elon; finance, economy, tech), not edited.",
+      "Only a short title and one caption line over the first seconds, in the Tradr news look (League Gothic, white, red accent).",
+      "Official or public sources first: C-SPAN, government, company channels, press conferences. Never read from Instagram.",
+      "The source's name, handle and link are saved with the draft and shown in the viewer.",
+      "9:16, filling the frame (no bars, no blurred fill), centred on the person; original sound always kept.",
+      "Never a headline about a real person's death; every number checked against the source.",
     ],
   },
   "range_fx:posts": { intro: "Nothing set for range.fx yet. The rules for every Instagram post apply.", rules: EVERY_POST },

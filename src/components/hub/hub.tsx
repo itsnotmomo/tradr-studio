@@ -13,7 +13,9 @@ import { Icon } from "@/components/icons";
 import { romeDay } from "@/lib/reels";
 import { HUB_PAGES, STATE_LABEL, TYPE_LABEL, TYPE_ONE, typeInText, channelOf, hrefOf, pageById, typesOf, type HubPage, type ItemState, type TypeId } from "@/lib/hub";
 import { tasteFor } from "@/lib/taste";
-import { galleryOf, locate, sortG, useHub, useNow, type G } from "./data";
+import { galleryOf, locate, sortG, useHub, useNow, type G, type Pitch } from "./data";
+import { api } from "@/lib/client/api";
+import { useToast } from "@/components/toast";
 import { Viewer } from "./viewer";
 import { Inspiration } from "./inspiration";
 import { dayTime, relDay, timeOf } from "./fmt";
@@ -93,6 +95,7 @@ function Hub({ pageId, type }: { pageId: string; type: TypeId }) {
             <Empty page={page} type={type} filter={filter} />
           )}
 
+          {page.id === "tradr_social" && type === "posts" && <Pitches list={data.pitches ?? []} />}
           <Inspiration page={page} type={type} requests={data.requests} />
           <TasteBox page={page} type={type} />
           <p className="hb-trash"><Link href="/trash" className="rg-link">Trash</Link></p>
@@ -224,6 +227,46 @@ function Empty({ page, type, filter }: { page: HubPage; type: TypeId; filter: Fi
       <b>No {typeInText(type)} yet on {page.name}.</b>
       <span>Sara adds them here once they&apos;re made in HQ{type === "posts" || type === "reels" || type === "stories" || type === "highlights" ? ", or from screenshots and files you send her" : ""}.</span>
     </div>
+  );
+}
+
+// ---------- Pitches (#432.5): the news run's other stories, one line each. "Make this real" = made in the next run ----------
+
+function Pitches({ list }: { list: Pitch[] }) {
+  const { mutate } = useHub();
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const act = async (p: Pitch, make: boolean) => {
+    setBusy(p.id);
+    try {
+      if (make) await api("/api/news/suggest", { method: "POST", body: { action: "make", id: p.id } });
+      else await api(`/api/news/suggest?id=${encodeURIComponent(p.id)}`, { method: "DELETE" });
+      toast(make ? "Queued: it's made in the next news run (08:00 or 17:00)." : "Dismissed.", { ms: 2200 });
+      await mutate();
+    } catch (e) { toast((e as Error).message, { tone: "error" }); } finally { setBusy(null); }
+  };
+  const pitches = list.filter((p) => p.status === "pitch"), queued = list.filter((p) => p.status === "queued");
+  return (
+    <section className="hb-pitches" aria-label="Pitches">
+      <h2 className="hb-h2">Pitches</h2>
+      <p className="hb-sub">Stories the news run found but didn&apos;t make. Tap Make this real and the next run (08:00 or 17:00) makes it.</p>
+      {queued.map((p) => (
+        <div key={p.id} className="hb-pitch queued">
+          <div className="hb-pitch-t">{p.text}</div>
+          <div className="hb-pitch-m">Queued for the next run{p.url ? <> · <a href={p.url} target="_blank" rel="noreferrer" className="rg-link">source</a></> : null}</div>
+        </div>
+      ))}
+      {pitches.length ? pitches.map((p) => (
+        <div key={p.id} className="hb-pitch">
+          <div className="hb-pitch-t">{p.text}</div>
+          {p.why && <div className="hb-pitch-m">{p.why}{p.url ? <> · <a href={p.url} target="_blank" rel="noreferrer" className="rg-link">source</a></> : null}</div>}
+          <div className="hb-pitch-b">
+            <button className="btn primary" disabled={busy === p.id} onClick={() => act(p, true)}>{busy === p.id ? <Spinner /> : "Make this real"}</button>
+            <button className="btn" disabled={busy === p.id} onClick={() => act(p, false)} aria-label="Dismiss">Not this</button>
+          </div>
+        </div>
+      )) : !queued.length && <div className="hb-empty small">No pitches right now. The next news run adds them.</div>}
+    </section>
   );
 }
 

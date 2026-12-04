@@ -44,6 +44,8 @@ export type MediaRequest = {
   /** The inspiration item, copied in so the request reads on its own. */
   ref: { source: "inspo"; id: string; url: string | null; username: string | null; description: string; image: string | null; format: string | null };
   status: "open" | "done";
+  /** #432.5: the draft the run made from it. */
+  draftId?: string | null;
   createdAt: number;
   updatedAt: number;
 };

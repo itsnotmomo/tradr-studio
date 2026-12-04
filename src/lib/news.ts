@@ -67,6 +67,12 @@ export type NewsDraft = {
   /** Tradr Media v3 (#432): the page whose gallery holds it (a page id). Unset: a reel → tradr__app; a carousel →
    *  tradr__app when it was posted or scheduled there, otherwise tradr markets (the old news drafts). */
   home?: string | null;
+  /** #432.5: a clip reel's source (the real video it is cut from, never Instagram): who published it and the link. */
+  source?: { name: string; handle?: string; url: string } | null;
+  /** #432.5: the post a tradr__app carousel was remade from or inspired by (handle + link), shown in the viewer. */
+  ref?: { handle: string; url: string | null; image?: string | null; how: "exact" | "inspired"; inspoId?: string | null; requestId?: string | null } | null;
+  /** #432.5: no fixed news end slide (tradr__app carousels carry their own last slide). */
+  noEnd?: boolean;
 };
 
 /** One reel on one page other than @tradr__app. `post` is the same hand-over record the poster keeps for @tradr__app

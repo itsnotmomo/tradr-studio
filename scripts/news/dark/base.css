@@ -1,0 +1,21 @@
+/* tradr__app dark carousels (#432.5): the house look, injected by scripts/news/dark.ts before each slide's own CSS.
+   See docs/dark-carousels.md. 1080x1350, near-black, small calm type, green/red only as accents. */
+@font-face { font-family: Inter; src: url(../fonts/Inter.ttf); font-weight: 100 900; }
+@font-face { font-family: Geist; src: url(../fonts/geist.woff2); font-weight: 100 900; }
+@font-face { font-family: LeagueGothic; src: url(../fonts/LeagueGothic.ttf); }
+:root { --bg: #0b0b0b; --card: #151515; --line: #2a2a2a; --ink: #f2f2f2; --dim: #8a8a8a; --faint: #4a4a4a;
+  --green: #2BB592; --red: #E5484D; --blue: #3b82f6; --mono: "SF Mono", Menlo, ui-monospace, monospace; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 1350px; overflow: hidden; }
+body { background: var(--bg); color: var(--ink); font-family: Inter, Geist, -apple-system, sans-serif; -webkit-font-smoothing: antialiased;
+  display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 110px 96px; }
+.mono { font-family: var(--mono); letter-spacing: .02em; }
+.g { color: var(--green); } .r { color: var(--red); } .d { color: var(--dim); } .f { color: var(--faint); }
+.s { text-decoration: line-through; color: var(--dim); }
+/* A post as a tweet card from Tradr (only for our own words, never a fake quote of a real person). */
+.tw { width: 860px; background: transparent; display: grid; grid-template-columns: 76px 1fr; gap: 0 22px; font-size: 34px; line-height: 1.35; }
+.tw .av { width: 76px; height: 76px; border-radius: 50%; background: url(../assets/tradr-avatar.png) center/cover; }
+.tw .nm { font-weight: 700; } .tw .nm i { font-style: normal; color: var(--dim); font-weight: 400; margin-left: 10px; }
+.tw .bd { grid-column: 2; margin-top: 10px; white-space: pre-line; }
+.tw .mt { grid-column: 2; margin-top: 26px; color: var(--dim); font-size: 26px; display: flex; gap: 54px; }
+.handle { position: absolute; bottom: 54px; left: 0; right: 0; text-align: center; color: var(--faint); font: 500 24px/1 Inter; letter-spacing: .04em; }

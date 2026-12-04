@@ -12,7 +12,7 @@
 #   scout.sh status   paused or not, last runs, next slots
 #   scout.sh note-preview done|failed <run log> [exit code]   print the note to Sara that run would leave (sends nothing)
 set -u
-REPO=/Users/mohamedharchi/Desktop/tradrig
+REPO=/Users/mohamedharchi/Code/tradrig
 STATE=$REPO/.news/scout
 LOGDIR=$HOME/Library/Logs/tradr-news-scout
 PAUSE=$STATE/paused
@@ -31,7 +31,7 @@ MAX_SECONDS=$((150 * 60))
 
 # After every run the scout leaves Sara a note in Tradr HQ (23 Nov 2026, company/DECISIONS.md), so she can bring the
 # batch to Mohamed. Best effort: a time limit on every step, the outcome goes to scout.log, never stops the run.
-HQ="/Users/mohamedharchi/Desktop/Tradr HQ"
+HQ="/Users/mohamedharchi/Code/Tradr HQ"
 NODE=$HOME/.nvm/versions/node/v20.19.5/bin/node
 # limit <seconds> <command…>: run it, kill it (and its children) if it takes longer. Callers send its output to a
 # file, not a pipe, so a child left behind can't hold the run up.
@@ -50,16 +50,17 @@ import { getNewsDesk, listNews, listSuggestions } from "@/lib/server/store";
   const when = (ms: number) => new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", weekday: "short", day: "numeric",
     month: "short", hour: "2-digit", minute: "2-digit" }).format(ms) + " Rome";
   const n = made.length;
-  const lines = made.map((d, i) => `${i + 1}. ${d.title.slice(0, 200)} (Best time: ${d.bestTime ? when(d.bestTime.at) : "none given"})`);
+  const where = (d: { home?: string | null; kind?: string }) => `${d.home === "tradr_app" ? "tradr__app" : "tradr markets"} ${d.kind === "reel" ? "reel" : "post"}`;
+  const lines = made.map((d, i) => `${i + 1}. [${where(d)}] ${d.title.slice(0, 200)} (Best time: ${d.bestTime ? when(d.bestTime.at) : "none given"})`);
   lines.push(`${pitches} pitch${pitches === 1 ? "" : "es"} in Pitches.`);
-  if (n < 3) {
+  if (n < 6) { // #432.5: a full run = 3 news posts + 1 clip reel (tradr markets) + 2 dark carousels (tradr__app)
     // The same reason the run gives in its push and its summary ("skipped: …").
     const s = inRun(desk.lastRunAt ?? 0) ? desk.lastRunSummary || "" : "";
     const m = /skipped:\s*([\s\S]*)$/i.exec(s);
     lines.push(`Why ${n ? `only ${n}` : "none"}: ${(m ? m[1] : s || "the run did not say.").trim().slice(0, 1000)}`);
   }
   const body = lines.join("\n");
-  console.log(n ? `${n} new post${n === 1 ? "" : "s"} ready` : "No new posts this run");
+  console.log(n ? `${n} new draft${n === 1 ? "" : "s"} ready` : "No new drafts this run");
   console.log(body.length > 2000 ? body.slice(0, 1997) + "..." : body);
   process.exit(0);
 })().catch((e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
@@ -80,8 +81,8 @@ leave_note() {
     local f=$(mktemp -t scout-batch) b rc; ( export SCOUT_SINCE=$(( $3 * 1000 ))
       limit 90 npx tsx --env-file=.env.local --conditions=react-server -e "$BATCH_TS" ) >"$f" 2>/dev/null
     rc=$?; b=$(<"$f"); rm -f "$f"
-    if [[ $rc -eq 0 && -n $b ]]; then note_sara "${b%%$'\n'*}" "${b#*$'\n'}" "Tradr Media → Instagram → To review"
-    else note_sara "News run done" "The $5 run finished, but the batch details couldn't be read. The drafts are in Tradr Media → Instagram → To review. Log: $4"; fi
+    if [[ $rc -eq 0 && -n $b ]]; then note_sara "${b%%$'\n'*}" "${b#*$'\n'}" "Tradr Media → tradr markets → Posts / Reels, tradr__app → Posts (Drafts)"
+    else note_sara "News run done" "The $5 run finished, but the batch details couldn't be read. The drafts are in Tradr Media → tradr markets and tradr__app (Drafts). Log: $4"; fi
   else
     local last; last=$(grep -v '^[[:space:]]*$' "$4" 2>/dev/null | tail -n 1)
     note_sara "News run failed" "The $5 news run didn't finish (exit $2${6:+, $6}).
@@ -152,7 +153,7 @@ say "start ($cmd, $slot Rome) → $runlog"
 
 # Keep the Mac awake for the run; kill it if it hangs.
 caffeinate -i -s -w $$ &
-claude -p "Use the news-scout skill. This is a scheduled run at $slot Rome time: nobody is watching, never ask questions, never post or schedule anything." \
+claude -p "Use the news-scout skill. This is a scheduled run at $slot Rome time: nobody is watching, never ask questions, never post or schedule anything. Make the full run: news carousels and one news clip reel for tradr markets, two dark carousels for tradr__app, pitches, then the push." \
   --dangerously-skip-permissions --output-format text > "$runlog" 2>&1 &
 cpid=$!
 ( sleep $MAX_SECONDS; kill -TERM $cpid 2>/dev/null ) &
@@ -167,9 +168,15 @@ if (( code == 0 && after > before )); then
   leave_note done $code "$(cat "$LAST")" "$runlog" $slot
 else
   say "FAILED (exit $code, summary $( (( after > before )) && print written || print 'not written'))"
-  desk notify "Tradr News" "The $slot news run didn't finish (exit $code). Log: $runlog" "/instagram" >/dev/null 2>&1
+  desk notify "Tradr News" "The $slot news run didn't finish (exit $code). Log: $runlog" "/tradr-markets/posts" >/dev/null 2>&1
   leave_note failed $code "$(cat "$LAST")" "$runlog" $slot "summary $( (( after > before )) && print written || print 'not written')"
 fi
+# #432.5: delete what a run leaves behind on this 8 GB Mac (Remotion bundles, clip downloads, Playwright temp), then log
+# the free disk space.
+rm -rf "${TMPDIR:-/tmp}"/remotion-* "${TMPDIR:-/tmp}"/remotion-webpack-bundle-* 2>/dev/null
+find "$REPO/.news" -maxdepth 4 -type d -name dl -prune -exec rm -rf {} + 2>/dev/null
+find "$REPO/.news" -maxdepth 4 -type f \( -name 'raw.*' -o -name '*.part' \) -delete 2>/dev/null
+say "disk after run: $(df -h / | awk 'NR==2 {print $4 " free"}')"
 # Keep two weeks of run logs.
 find "$LOGDIR" -name 'run-*.log' -mtime +14 -delete 2>/dev/null
 find "$STATE" \( -name 'done-*' -o -name 'tries-*' \) -mtime +3 -delete 2>/dev/null
