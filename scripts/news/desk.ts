@@ -16,11 +16,14 @@
 //   taste <taste.md>               save the taste file copy to Tradr Media and mark the feedback as learned
 //   notify "<title>" "<msg>" [path] push through ntfy (tap opens Tradr Media at <path>, default /news)
 //   weekly "<text>"                send the weekly "what I learned" push and stamp it (weekly-due tells if it's due)
-//   carousel <carousel.json>       #432.5: a carousel from finished slides (tradr__app dark carousels): no render, no end slide
-//   darkrefs [n]                   #432.5: reference posts for tradr__app dark carousels not remade yet (+ open requests first)
+//   carousel <carousel.json>       #432.5: a carousel from finished slides (tradr__app dark carousels): no render, no news end slide;
+//                                  tradr__app: exact remakes only, our ending slide added by itself (#432.7, Mohamed 4 Dec)
+//   darkrefs [n]                   #432.7: posts to remake exactly for tradr__app (his account order, most liked first),
+//                                  the skipped ones and why, carousels that need full slides
+//   darkskip <shortcode> "<why>"   #432.7: never remake this post (he made it himself / facts no longer true); kept in .news/dark-skip.json
 //   reqdone <requestId> <draftId>  #432.5: an Inspiration request was made into that draft
 // Specs may carry (#432.5) "home": page id (tradr_social = tradr markets, tradr_app), "source": {name, handle?, url}
-// (clip reels), "ref": {handle, url, image?, how: exact|inspired, inspoId?, requestId?} (remakes).
+// (clip reels), "ref": {handle, url, image?, how: "exact", inspoId?, requestId?, likes, images[]} (remakes; "inspired" is refused).
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -31,7 +34,7 @@ import {
 import { sendPush } from "./push";
 import type { EndOption, NewsDraft, NewsSlide } from "@/lib/news";
 import { listInspo, listPosts, listRequests, mutateRequest } from "@/lib/server/store";
-import { isHubPageId } from "@/lib/hub";
+import { INSPO_ACCOUNT_ORDER, isHubPageId } from "@/lib/hub";
 import { renderEnds, renderSpec, type Spec } from "./render";
 
 const [cmd, ...args] = process.argv.slice(2);
@@ -53,7 +56,8 @@ function extras(raw: Extras) {
   }
   if (raw.ref) {
     if (!raw.ref.handle) throw new Error("ref needs a handle");
-    out.ref = { handle: String(raw.ref.handle).replace(/^@/, ""), url: raw.ref.url ?? null, image: raw.ref.image ?? null, how: raw.ref.how === "exact" ? "exact" : "inspired", inspoId: raw.ref.inspoId ?? null, requestId: raw.ref.requestId ?? null,
+    if (raw.ref.how !== "exact") throw new Error('ref.how must be "exact": only exact remakes are made (Mohamed, 4 Dec), never "inspired"');
+    out.ref = { handle: String(raw.ref.handle).replace(/^@/, ""), url: raw.ref.url ?? null, image: raw.ref.image ?? null, how: "exact", inspoId: raw.ref.inspoId ?? null, requestId: raw.ref.requestId ?? null,
       likes: typeof raw.ref.likes === "number" ? raw.ref.likes : null,
       images: Array.isArray(raw.ref.images) ? raw.ref.images.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 20) : null };
   }
@@ -194,6 +198,50 @@ async function reel(jsonPath: string) {
 /** #432.5: a carousel from finished slides (no render, no news end slide), e.g. a tradr__app dark carousel.
  *  carousel.json: {title, slides: ["slide-1.jpg", …] (1080x1350, next to the json), caption, x, home, ref?, sources?,
  *  bestTime?, scout?, draftId?}. With ref.requestId, that Inspiration request is marked done with this draft. */
+/** #432.7: posts never to remake (shortcode → why), on this Mac only (.news is not in git). */
+const SKIP_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", ".news", "dark-skip.json");
+async function readSkip(): Promise<Record<string, string>> {
+  try { return JSON.parse(await readFile(SKIP_FILE, "utf8")); } catch { return {}; }
+}
+const shortcodeOf = (url?: string | null) => url?.match(/instagram\.com\/(?:p|reel)\/([^/?#]+)/)?.[1] ?? null;
+
+/** #432.7 (Mohamed, 4 Dec): a tradr__app carousel is an exact remake of a proven post, never "inspired": the original's
+ *  link, likes and every slide must be on the ref, one slide of ours per slide of theirs, the caption credits it, and our
+ *  usual ending slide (the chosen news end slide) is added after. */
+async function exactCheck(raw: { slides: string[]; caption: string; ref?: NewsDraft["ref"] }, dir: string) {
+  const r = raw.ref;
+  const errs: string[] = [];
+  if (!r) throw new Error("tradr__app carousels are exact remakes only: ref {handle, url, likes, images, how: \"exact\", inspoId} is required");
+  if (r.how !== "exact") errs.push('ref.how must be "exact" ("inspired" and new concepts are never made for tradr__app)');
+  if (!r.url || !shortcodeOf(r.url)) errs.push("ref.url (the original post's link)");
+  if (typeof r.likes !== "number") errs.push("ref.likes");
+  if (!r.inspoId) errs.push("ref.inspoId");
+  if (!Array.isArray(r.images) || !r.images.length) errs.push("ref.images (every slide of the original)");
+  else if (raw.slides.length !== r.images.length) errs.push(`${raw.slides.length} slides for ${r.images.length} original slides: one for one (our ending slide is added by itself)`);
+  if (!raw.caption.includes(`Idea: @${String(r.handle).replace(/^@/, "")}`)) errs.push(`caption must credit "Idea: @${r.handle}"`);
+  if (r.inspoId) {
+    const i = (await listInspo()).find((x) => x.id === r.inspoId);
+    if (!i) errs.push("ref.inspoId not found in Inspiration");
+    else {
+      if (i.status === "skip") errs.push("he marked this post No");
+      if (i.format === "Carousel" && i.images.length < 2) errs.push("needs full slides: only the first slide of this carousel is saved");
+      const skip = (await readSkip())[i.shortcode ?? ""];
+      if (skip) errs.push(`on the skip list: ${skip}`);
+    }
+    const others = (await listNews()).filter((d) => d.ref && (d.ref.inspoId === r.inspoId || shortcodeOf(d.ref.url) === shortcodeOf(r.url)) && d.id !== (raw as { draftId?: string }).draftId);
+    if (others.length) errs.push(`already drafted on tradr__app (${others.map((d) => d.id.slice(0, 8)).join(", ")})`);
+  }
+  if (errs.length) throw new Error("Not an exact remake: " + errs.join("; "));
+  const desk = await getNewsDesk();
+  const end = desk.endOptions.find((o) => o.id === desk.endChoice) ?? desk.endOptions[0];
+  if (!end?.url) throw new Error("no news end slide chosen in Tradr Media (our ending slide)");
+  const file = path.join(dir, "end.jpg");
+  const res = await fetch(end.url);
+  if (!res.ok) throw new Error(`ending slide download failed (${res.status})`);
+  await writeFile(file, Buffer.from(await res.arrayBuffer()));
+  return "end.jpg";
+}
+
 async function carousel(jsonPath: string) {
   const dir = path.dirname(path.resolve(jsonPath));
   const raw = JSON.parse(await readFile(jsonPath, "utf8")) as Extras & { title: string; slides: string[]; caption: string; x?: string; tag?: string; sources?: NewsDraft["sources"]; bestTime?: { at: string | number; why?: string }; scout?: boolean; draftId?: string };
@@ -205,12 +253,14 @@ async function carousel(jsonPath: string) {
   if (raw.x && raw.x.length > 280) errs.push(`X text is ${raw.x.length} characters (max 280)`);
   if (/\bsignals?\b/i.test(raw.caption + " " + (raw.x || ""))) errs.push('never the word "signal"');
   if (errs.length) throw new Error("Carousel spec incomplete: " + errs.join("; "));
+  const files = [...raw.slides];
+  if (raw.home === "tradr_app") files.push(await exactCheck(raw, dir));
   const ex = extras({ ...raw, noEnd: true });
   const existing = raw.draftId ? await getNews(raw.draftId) : null;
   const id = existing?.id ?? uid();
   const version = (existing?.version ?? 0) + 1;
   const slides: NewsSlide[] = [];
-  for (const [i, f] of raw.slides.entries()) {
+  for (const [i, f] of files.entries()) {
     const file = path.resolve(dir, f);
     const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=width,height", "-of", "json", file], { encoding: "utf8" }));
     const { width: w, height: h } = probe.streams[0];
@@ -248,26 +298,61 @@ async function reqDone(requestId: string, draftId: string) {
   await mutateRequest(r.id, (x) => { x.status = "done"; x.draftId = draftId; });
 }
 
-/** #432.5: what the tradr__app dark carousels can be made from: open Inspiration requests first, then reference posts
- *  (zcfxtrading, tradezella, tradespad carousels and images) not remade yet, most liked first, and his own posted
- *  dark posts (the old Studio's Posts) as the house look. Read only. */
+/** #432.7 (Mohamed, 4 Dec): what the tradr__app carousels are made from: ONLY exact remakes of proven posts. Open "Make this
+ *  exact" requests for tradr__app Posts first, then saved posts in his account order (TradeSpad, TradeZella, zcfxtrading,
+ *  then the rest by size), most liked first. Skipped: posted or drafted already (Trash too), marked No or done in
+ *  Inspiration, on the skip list (.news/dark-skip.json: made by him under another title, facts no longer true), and
+ *  carousels whose slides aren't all saved (listed as needsFullSlides). Read only. */
 async function darkRefs(n: number) {
-  const [inspo, posts, drafts, reqs] = await Promise.all([listInspo(), listPosts(), listNews(), listRequests()]);
+  const [inspo, posts, drafts, reqs, skip] = await Promise.all([listInspo(), listPosts(), listNews(), listRequests(), readSkip()]);
   const used = new Set<string>([
     ...posts.map((p) => (p as { inspoId?: string | null }).inspoId).filter(Boolean) as string[],
     ...drafts.map((d) => d.ref?.inspoId).filter(Boolean) as string[],
   ]);
+  const usedCodes = new Set(drafts.map((d) => shortcodeOf(d.ref?.url)).filter(Boolean) as string[]);
   const byId = new Map(inspo.map((i) => [i.id, i]));
-  const open = reqs.filter((r) => r.status === "open").sort((a, b) => a.createdAt - b.createdAt).map((r) => {
+  const isPost = (i: (typeof inspo)[number]) => i.format === "Carousel" || i.format === "Image";
+  const full = (i: (typeof inspo)[number]) => i.format !== "Carousel" || (i.images?.length ?? 0) >= 2;
+  const why = (i: (typeof inspo)[number]) =>
+    i.status === "skip" ? "marked No" : i.status === "done" || i.postId ? "done / posted already"
+    : used.has(i.id) || usedCodes.has(i.shortcode ?? "") ? "drafted or posted already" : skip[i.shortcode ?? ""] ? `skip list: ${skip[i.shortcode ?? ""]}` : null;
+  const app = reqs.filter((r) => r.status === "open" && r.page === "tradr_app" && r.type === "posts").sort((a, b) => a.createdAt - b.createdAt);
+  const openRequests = app.filter((r) => r.mode === "exact").map((r) => {
     const i = byId.get(r.ref.id);
-    return { requestId: r.id, mode: r.mode, note: r.note, page: r.page, type: r.type, inspoId: r.ref.id, handle: r.ref.username, url: r.ref.url, text: r.ref.description.slice(0, 400), images: (i?.images ?? []).map((m) => m.url).slice(0, 10) };
+    return { requestId: r.id, inspoId: r.ref.id, handle: r.ref.username, url: r.ref.url, likes: i?.likes ?? null, format: i?.format ?? null,
+      text: r.ref.description.slice(0, 400), images: (i?.images ?? []).map((m) => m.url), fullSlides: i ? full(i) : false, skipped: i ? why(i) : "not in Inspiration" };
   });
-  const pool = inspo
-    .filter((i) => ["zcfxtrading", "tradezella", "tradespad"].includes(i.username ?? "") && (i.format === "Carousel" || i.format === "Image") && i.status !== "skip" && i.images?.length && !used.has(i.id))
-    .sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0)).slice(0, n)
-    .map((i) => ({ inspoId: i.id, handle: i.username, url: i.url, likes: i.likes, format: i.format, text: (i.description || "").slice(0, 300), images: i.images.map((m) => m.url).slice(0, 10) }));
+  const notExact = app.filter((r) => r.mode !== "exact").map((r) => ({ requestId: r.id, mode: r.mode, handle: r.ref.username, url: r.ref.url }));
+  const counts = new Map<string, number>();
+  for (const i of inspo) if (i.username && isPost(i)) counts.set(i.username, (counts.get(i.username) ?? 0) + 1);
+  const rank = (u: string) => { const k = INSPO_ACCOUNT_ORDER.indexOf(u); return k < 0 ? 99 : k; };
+  const ordered = inspo.filter((i) => i.username && isPost(i) && i.images?.length)
+    .sort((a, b) => rank(a.username!) - rank(b.username!) || (counts.get(b.username!)! - counts.get(a.username!)!)
+      || a.username!.localeCompare(b.username!) || (b.likes ?? 0) - (a.likes ?? 0));
+  const item = (i: (typeof inspo)[number]) => ({ inspoId: i.id, shortcode: i.shortcode, handle: i.username, url: i.url, likes: i.likes, format: i.format,
+    text: (i.description || "").slice(0, 300), images: i.images.map((m) => m.url) });
+  const pool: ReturnType<typeof item>[] = [];
+  const needsFullSlides: { handle: string | null; url: string | null; likes: number | null }[] = [];
+  const skipped: { handle: string | null; url: string | null; likes: number | null; why: string }[] = [];
+  for (const i of ordered) {
+    const w = why(i);
+    if (w) { if (pool.length < n && skipped.length < 30) skipped.push({ handle: i.username, url: i.url, likes: i.likes, why: w }); continue; }
+    if (!full(i)) { if (needsFullSlides.length < 10) needsFullSlides.push({ handle: i.username, url: i.url, likes: i.likes }); continue; }
+    if (pool.length < n) pool.push(item(i));
+  }
   const ours = posts.map((p) => ({ title: p.title, inspoId: (p as { inspoId?: string | null }).inspoId ?? null, image: JSON.stringify(p.variants).match(/https:[^"]+\.(?:png|jpg)/)?.[0] ?? null })).filter((p) => p.image);
-  console.log(JSON.stringify({ openRequests: open, pool, alreadyUsedInspoIds: used.size, oursPosted: ours }, null, 1));
+  console.log(JSON.stringify({ rule: "exact remakes only (Mohamed, 4 Dec): word for word, slide for slide, same font, size and layout on black; our ending slide is added by `carousel`",
+    openRequests, notExact, pool, needsFullSlides, skipped, oursPosted: ours }, null, 1));
+}
+
+async function darkSkip(code: string, reason: string) {
+  const c = shortcodeOf(code) ?? code;
+  if (!/^[A-Za-z0-9_-]{6,20}$/.test(c) || !reason?.trim()) throw new Error('darkskip <shortcode|link> "<why>"');
+  const all = await readSkip();
+  all[c] = reason.trim().slice(0, 200);
+  await mkdir(path.dirname(SKIP_FILE), { recursive: true });
+  await writeFile(SKIP_FILE, JSON.stringify(all, null, 1));
+  console.log(JSON.stringify({ skipped: c, why: all[c], total: Object.keys(all).length }));
 }
 
 async function main() {
@@ -297,7 +382,10 @@ async function main() {
       await carousel(args[0]);
       break;
     case "darkrefs":
-      await darkRefs(Number(args[0] || 30));
+      await darkRefs(Number(args[0] || 12));
+      break;
+    case "darkskip":
+      await darkSkip(args[0], args.slice(1).join(" "));
       break;
     case "reqdone":
       if (!args[0] || !args[1]) throw new Error("reqdone <requestId> <draftId>");
