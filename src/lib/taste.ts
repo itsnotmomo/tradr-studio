@@ -85,9 +85,17 @@ const TASTE: Partial<Record<`${HubPageId}:${TypeId}` | TypeId, Taste>> = {
   "newsletter:monday": {
     intro: "The weekly recap of the markets, Monday to Sunday.",
     rules: [
-      "Drafted in Resend on Sunday night; Mohamed sends it himself, Monday 10:00 Rome, to all contacts.",
+      "Drafted by itself on Sunday 21:00 Rome; Mohamed's Approve here sends it Monday 10:00 Rome to all contacts. No Approve, nothing sent.",
       "The layout stays the same every week, and the name keeps \"Monday Brief\" (it fills tradr.me/monday-recap).",
       "Plain, direct, honest; real numbers only.",
+    ],
+  },
+  "newsletter:thursday": {
+    intro: "One thing, every Thursday: something new in the app, how the app helps you, or an announcement.",
+    rules: [
+      "Drafted by itself on Wednesday 21:00 Rome, in the Monday Brief's layout; Mohamed's Approve here sends it Thursday 10:00 Rome to all contacts. No Approve, nothing sent.",
+      "Only what is really live or really true (the app's changes, the What's New stories, his requests). Never the Cup.",
+      "Plain, direct, honest; no profit promises, never \"signal\", real numbers only.",
     ],
   },
 };

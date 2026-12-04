@@ -86,7 +86,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
     // A routine's newsletter (#432.3/.4): only Approve (= send at its time) and Unschedule. No manual times or marks.
     const nl = !!(item && isNewsletter(item.type) && item.broadcastId);
     if (nl) {
-      if (g.state === "draft" && !item!.missedAt) primary.push({ key: "approve", label: "Approve", icon: "posted", tone: "good", onClick: () => setSheet("approve") });
+      if (g.state === "draft" && !item!.missedAt) primary.push({ key: "approve", label: "Approve", icon: "send", tone: "good", onClick: () => setSheet("approve") });
       else if (g.state === "scheduled") primary.push({ key: "unschedule", label: "Unschedule", icon: "undo", onClick: () => run("unschedule", async () => {
         const ok = await actEmail(item!, "unschedule");
         if (ok) toast("Unscheduled: cancelled in Resend. It's a draft again.", { ms: 2500 });
@@ -100,7 +100,9 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
     return { primary, rest };
   })();
 
-  const where = g.state === "scheduled" && g.at ? `${dayTime(g.at, now)} Rome` : g.state === "posted" ? (g.at ? dayLabel(romeDay(g.at)) : "date not recorded") : "not scheduled";
+  const nlSend = item && isNewsletter(item.type) && item.broadcastId && item.sendAt ? item.sendAt : null;
+  const where = g.state === "scheduled" && g.at ? `${dayTime(g.at, now)} Rome` : g.state === "posted" ? (g.at ? dayLabel(romeDay(g.at)) : "date not recorded")
+    : nlSend ? (item!.missedAt ? `was for ${dayTime(nlSend, now)}` : `for ${dayTime(nlSend, now)} Rome, once approved`) : "not scheduled";
   const email = g.type === "monday" || g.type === "thursday";
   const tg = g.type === "group" || g.type === "bot" || g.type === "dms";
 
