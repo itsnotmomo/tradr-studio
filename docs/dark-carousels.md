@@ -1,20 +1,31 @@
-# tradr__app dark carousels: style doc (#432.5, 4 Dec 2026; rule and captions #432.7, 4 Dec)
+# tradr__app dark carousels: style doc (#432.5, 4 Dec 2026; rule and captions #432.7, 4 Dec; our theme always, 5 Dec)
 
-## THE RULE (Mohamed, 4 Dec 2026): exact remakes of proven posts ONLY
-- Every tradr__app carousel is an **exact remake** of a saved post that already proved itself: the most liked first,
-  TradeSpad first, then TradeZella, zcfxtrading, then the rest.
-- **Word for word, slide for slide, same font, same size, same layout and positions on black.** Then our usual ending
-  slide ("Join the first social media platform for traders", QR, phone), added by `desk.ts carousel` itself.
+## THE RULE (Mohamed, 4 Dec 2026; sharpened 5 Dec, #432.7 step 7b): exact CONTENT, OUR look
+- Every tradr__app carousel copies a saved post that already proved itself, **exactly in content**: same words, same
+  information, same order, same number of slides, same charts and diagrams. The most liked first.
+- **Explanatory first** (his words, 5 Dec: "we don't want them all text… I want more explanatory stuff"): how-tos,
+  setups, concepts, charts, diagrams, cheat sheets, step by step, mostly from TradeZella's educational posts, then
+  TradeSpad, zcfxtrading and the rest. Few plain-text quote posts.
+- **Always OUR theme, matching his @tradr__app grid**, whatever the original looks like (light, coloured, another
+  brand's style): black background, white text, Tradr green accents, our fonts and spacing (see "The look" below).
+  Charts and diagrams are redrawn cleanly in our colours. **No other brand's logos, watermarks, handles or app UI**
+  (a platform screenshot in a diagram is redrawn as a clean generic chart).
 - **Never "inspired by", never a new concept, never our own wording on their slides.** The code refuses it.
+- Then our usual ending slide ("Join the first social media platform for traders", QR, phone), added by
+  `desk.ts carousel` itself.
 - Skipped: posts already posted or drafted on tradr__app, posts he marked "No", carousels where we don't have every
-  slide (listed in the run summary as "needs full slides"), posts whose facts or numbers are no longer true, posts that
-  can't be copied 1:1 (a photo of a person, their own app or brand on the slide). `desk.ts darkskip` keeps the list.
-- Each draft keeps the original (handle, link, likes, every slide, exact) and the viewer shows it next to ours.
+  slide ("needs full slides"), posts whose facts are no longer true, posts that can't be redrawn in our theme (a photo
+  of a person, a meme picture). `desk.ts darkskip` keeps the list. A plain arithmetic slip may be corrected to the true
+  number, and said in the summary (5 Dec: MAN.FX's 1:6 break-even win rate 16.67% → 14.29%).
+- Each draft keeps the original (handle, link, likes, every slide) and the viewer shows it next to ours.
+- How we check a remake: the CONTENT against the original (every word and number, order, slide count, every chart
+  element), the LOOK against his grid. Colours and fonts are never compared to the original (5 Dec: the old "measure
+  against the original pixel by pixel" check was dropped; it only applied to same-look copies).
 - 2 per news run (08:00, 17:00). Caption in HIS style (see "Captions" below). Nothing is scheduled or posted.
 - X: tradr__app posts no longer send a copy to X (Mohamed, 4 Dec 2026). Instagram only.
-- TradeSpad's black squares: Fira Mono (scripts/news/fonts, `FiraMono` in base.css), white on #000, ~43.9 px,
-  line-height ~63 px, left edge x≈94, slashed zero (`font-feature-settings: "zero" 1`), a dimmed word #555.
-  Measured against the original to within ~4 px before it's saved.
+- Examples, 5 Dec: Order flow tools, Trendline break strategy, What most traders do vs what you should do (TradeZella),
+  "SMC" trap (zcfxtrading), Risk:reward vs win rate (manfxtrade); restyled: How to Read Volume Profile (was TradeZella
+  purple), One Bad Day (their blue line → green). Generators: ~/Documents/Tradr/Marketing work/tradr-432-7-step7b/src/.
 
 ## Captions: his style (#432.7, read from all 46 of his Oct–Nov tradr__app posts)
 Every one of his captions is three parts, separated by a blank line (src/lib/caption.ts `tradrAppCaption`; `desk.ts
@@ -50,10 +61,11 @@ he chose (zcfxtrading, tradezella, tradespad; they allowed remakes). Shown in Tr
   next to ours in the viewer.
 
 ## The look (scripts/news/dark/base.css)
-- 1080×1350 (4:5). Near-black background `#0b0b0b` (never grey, never a gradient wash).
-- Type: Inter for statements, a monospace (SF Mono / Menlo) for lists, tables and "terminal" posts. Small and calm
+- 1080×1350 (4:5). Black background `#000` like his grid (never grey, never a gradient wash, no glow).
+- Type: Inter for titles and statements, Fira Mono (`FiraMono`) for lists, labels, tables and "terminal" posts. Small and calm
   (26–44 px for lists, 40–64 px for statements); one big element at most. White `#f2f2f2`, dim `#8a8a8a`.
-- Colour only as meaning: green `#2BB592` = win/profit/yes, red `#E5484D` = loss/no. Nothing else coloured.
+- Colour only as meaning: green `#2BB592` = accent, win/profit/yes, "what to do"; red `#E5484D` = loss/no/risk. Greys for
+  neutral chart parts (bars, zones, grid lines `#2A2A2A`). Nothing else coloured: no purple, blue, cyan, yellow, orange.
 - Layout centred, generous margins (≥ 96 px sides). The content block sits in the optical middle.
 - Whitespace is part of this look (the minimal black post), but **no dead band**: the block is sized so the slide
   doesn't read empty on a phone. Test: on a 1/3-width tile (what the grid shows) the idea still reads.
@@ -72,9 +84,9 @@ he chose (zcfxtrading, tradezella, tradespad; they allowed remakes). Shown in Tr
 - Readable on a phone: open every slide at full size, then at 360 px wide; nothing under ~22 px at 1080.
 
 ## How the run makes one
-1. `desk.ts darkrefs 2` → open "Make this exact" requests first, then the next posts in his order (the code leaves out
+1. `desk.ts darkrefs 40` → open "Make this exact" requests first, then the next posts in his order (the code leaves out
    used, No, done and skip-listed ones and lists carousels that need full slides).
-2. Rebuild each original slide 1:1 in `slide-1.html …` (body fragment; base.css is injected), `npx tsx
-   scripts/news/dark.ts <folder>`, compare with the original at full size and by measurement.
+2. Rebuild each original slide in our theme in `slide-1.html …` (body fragment; base.css is injected), `npx tsx
+   scripts/news/dark.ts <folder>`, compare the CONTENT with the original at full size, the look with his grid.
 3. `desk.ts carousel <carousel.json>` with `"home": "tradr_app"`, `"ref": {handle, url, image, how: "exact", inspoId,
    likes, images, requestId?}`. It adds our ending slide and refuses anything that isn't an exact remake.
