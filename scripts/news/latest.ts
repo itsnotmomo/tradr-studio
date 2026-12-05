@@ -117,8 +117,13 @@ async function read(maxPosts: number) {
       await saveState(state);
     }
     // 2. Every slide of the newest posts (embed page, like a person clicking Next), at most maxPosts per run.
+    // Newest first within each account, then one account at a time (TradeSpad, TradeZella, zcfxtrading, TradeSpad…),
+    // so each account gets read; the ones left over are read next run.
     candidates.sort((a, b) => b.day.localeCompare(a.day));
-    for (const c of candidates) {
+    const queue: typeof candidates = [];
+    for (let r = 0; queue.length < candidates.length; r++)
+      for (const h of ACCOUNTS) { const c = candidates.filter((x) => x.handle === h)[r]; if (c) queue.push(c); }
+    for (const c of queue) {
       if (out.saved.length >= maxPosts || budget <= 0) { out.notRead.push(`${c.handle} ${c.code}`); continue; }
       await jitter(60_000, 110_000);
       const imgs = new Map<string, Buffer>();
