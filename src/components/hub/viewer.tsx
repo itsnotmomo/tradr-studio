@@ -9,6 +9,7 @@ import { Icon, type IconName } from "@/components/icons";
 import { useToast } from "@/components/toast";
 import { Confirm, ScheduleSheet, SheetBox } from "@/components/media/reels";
 import { romeAt, romeDay } from "@/lib/reels";
+import { effPage } from "@/lib/pages";
 import { STATE_LABEL, TYPE_ONE, POSTER_TYPES, type HubPage } from "@/lib/hub";
 import type { NewsDraft } from "@/lib/news";
 import type { ItemMedia } from "@/lib/items";
@@ -64,7 +65,8 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
   if (!g) return null;
   const news = g.kind === "news" ? g.draft! : null;
   const item = g.kind === "item" ? g.item! : null;
-  const ig = page.igPage;
+  // A shared carousel (#432): on range.fx its actions work on tradr__app's placement (one post, both pages).
+  const ig = page.igPage && news ? effPage(news, page.igPage) : page.igPage;
   const run = async (key: string, fn: () => Promise<unknown>) => { setBusy(key); try { await fn(); } finally { setBusy(null); } };
 
   const actions = (() => {
@@ -151,7 +153,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
         <div className="rv-facts">
           <div><span>Page</span>{page.name}</div>
           <div><span>Type</span>{TYPE_ONE[g.type]}{g.media.length > 1 ? ` · ${g.media.length} ${g.type === "posts" ? "slides" : "frames"}` : ""}</div>
-          {news && POSTER_TYPES.includes(g.type) && <div><span>Goes out</span>{ig === "tradr_app" ? "Through the Mac's poster (Instagram's scheduler)" : "By the poster once this page is set up, else by hand"}</div>}
+          {news && POSTER_TYPES.includes(g.type) && <div><span>Goes out</span>{news.collab?.shared ? "One shared post on tradr__app and range.fx (range.fx as collaborator), through the Mac's poster" : ig === "tradr_app" ? "Through the Mac's poster (Instagram's scheduler)" : "By the poster once this page is set up, else by hand"}</div>}
           {news?.source && (
             <div><span>Clip from</span><a href={news.source.url} target="_blank" rel="noreferrer" className="rg-link">{news.source.name}{news.source.handle ? ` (${news.source.handle})` : ""} <Icon name="ext" size={12} /></a></div>
           )}

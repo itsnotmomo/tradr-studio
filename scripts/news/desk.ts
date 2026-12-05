@@ -43,6 +43,29 @@ import { tradrAppCaptionProblems } from "@/lib/caption";
 import { renderEnds, renderSpec, type Spec } from "./render";
 import { inspoImages, ocr, repeatCheck } from "./repeat";
 import { TECHNICAL_RULE, technicalKind } from "./technical";
+import { dailySlots, nextFree, slotWord } from "@/lib/daily";
+import { effPage, liveAtOn, placeState } from "@/lib/pages";
+
+/** #432 (Mohamed, 5 Dec 2026): a run's "best time" is the next free slot of the daily plan for that page and type
+ *  (tradr markets: posts 14:00 / 22:00, clip reel 17:00; tradr__app and range.fx: carousel 14:00, reel 19:00). Free =
+ *  nothing scheduled there and no other fresh draft (last 24 h) already suggested for it, so one run's drafts spread
+ *  over the next slots. Pages outside the plan keep the run's own suggestion. Nothing is ever scheduled by this. */
+async function planBest(home: string | null | undefined, reel: boolean, selfId: string | null) {
+  const page = home || (reel ? "tradr_app" : "tradr_social");
+  const kind = reel ? "reels" as const : "posts" as const;
+  if (!dailySlots(page, kind).length) return null;
+  const now = Date.now();
+  const taken = new Set<number>();
+  for (const d of await listNews()) {
+    if (d.id === selfId || d.trashedAt || d.status === "rejected" || (d.kind === "reel") !== reel) continue;
+    const eff = effPage(d, page);
+    if (placeState(d, eff, now) === "scheduled") { const at = liveAtOn(d, eff); if (at) taken.add(at); continue; }
+    const dHome = d.home || (d.kind === "reel" ? "tradr_app" : "tradr_social");
+    if (dHome === page && d.status === "draft" && d.bestTime && now - d.createdAt < 864e5) taken.add(d.bestTime.at);
+  }
+  const slot = nextFree(page, kind, now, taken)[0];
+  return slot ? { at: slot.at, why: `Next free ${slot.time} ${slotWord(page, kind)} slot (daily plan)` } : null;
+}
 
 const [cmd, ...args] = process.argv.slice(2);
 
@@ -116,6 +139,7 @@ async function publish(specPath: string) {
     ...(extra.scout ? { scout: true } : {}),
     ...extras(raw as Extras),
   };
+  fields.bestTime = (await planBest(fields.home, false, existing?.id ?? null)) ?? fields.bestTime;
   let draftId: string;
   if (existing) {
     const d = await mutateNews(existing.id, (d) => {
@@ -185,6 +209,7 @@ async function reel(jsonPath: string) {
     ...((raw as { scout?: boolean }).scout ? { scout: true } : {}),
     ...extras(raw as Extras),
   };
+  fields.bestTime = (await planBest(fields.home, true, existing?.id ?? null)) ?? fields.bestTime;
   let draftId: string;
   if (existing) {
     const d = await mutateNews(existing.id, (d) => {
@@ -323,6 +348,7 @@ async function carousel(jsonPath: string) {
     bestTime: Number.isFinite(bestAt) ? { at: bestAt, why: String(raw.bestTime?.why || "").slice(0, 200) } : null,
     ...(raw.scout ? { scout: true } : {}), ...ex,
   };
+  fields.bestTime = (await planBest(ex.home, false, existing?.id ?? null)) ?? fields.bestTime;
   let draftId: string;
   if (existing) {
     draftId = (await mutateNews(existing.id, (d) => {

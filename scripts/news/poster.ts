@@ -554,7 +554,7 @@ async function workPage(ctx: BrowserContext, id: string, pid: string) {
     log(id, `instagram (${pid}): scheduling for`, new Date(igAt).toISOString());
     await scheduleInstagram(page, d, slides, igAt, false, { id: pid, handle: page0.handle });
     await set({ igScheduledAt: Date.now(), state: "done" }, `Instagram scheduled for ${new Date(igAt).toISOString()}`);
-    await sendNtfy(`Reel scheduled · ${page0.name}`, `${d.title}\nInstagram goes live ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, dateStyle: "medium", timeStyle: "short" }).format(igAt)} (Rome) on @${cleanHandle(page0.handle)}.`, `/reels?id=${id}`).catch(() => {});
+    await sendNtfy(`${isReel(d) ? "Reel" : "Post"} scheduled · ${page0.name}`, `${d.title}\nInstagram goes live ${new Intl.DateTimeFormat("en-GB", { timeZone: TZ, dateStyle: "medium", timeStyle: "short" }).format(igAt)} (Rome) on @${cleanHandle(page0.handle)}.`, `/reels?id=${id}`).catch(() => {});
     log(id, `${pid}: done`);
   } catch (e) {
     const msg = (e as Error).message.split("\n")[0].slice(0, 400);
@@ -565,7 +565,7 @@ async function workPage(ctx: BrowserContext, id: string, pid: string) {
       // Not signed in / wrong account: this page is no longer "ready", so its reels show "Post by hand" until it is checked again.
       await mutateNewsDesk((dk) => { const pg = dk.pages?.find((x) => x.id === pid); if (pg) pg.ready = null; }).catch(() => {});
     }
-    await sendNtfy(`Reel post failed · ${page0.name}`, `${d0.title}: ${msg}\nPost it by hand (open the reel in Tradr Media, Download, Copy caption).`, `/reels?id=${id}`).catch(() => {});
+    await sendNtfy(`${isReel(d0) ? "Reel" : "Post"} failed · ${page0.name}`, `${d0.title}: ${msg}\nPost it by hand (open the reel in Tradr Media, Download, Copy caption).`, `/reels?id=${id}`).catch(() => {});
   }
 }
 
@@ -722,10 +722,12 @@ async function main() {
     return;
   }
   if (cmd === "dry") {
-    if (!arg) throw new Error("usage: poster.ts dry <draftId> [igAt ms]");
+    if (!arg) throw new Error("usage: poster.ts dry <draftId> [igAt ms] [--shared]");
     const d = await getNews(arg);
     if (!d) throw new Error("No such draft.");
-    const igAt = Number(process.argv[4] || d.post?.igAt || Date.now() + 24 * 3600e3);
+    // --shared (#432, 5 Dec 2026): test a shared tradr__app + range.fx carousel (range.fx as collaborator), in memory only.
+    if (process.argv.includes("--shared")) d.collab = { handle: "range.fx", day: "", shared: true };
+    const igAt = Number((/^\d+$/.test(process.argv[4] ?? "") && process.argv[4]) || d.post?.igAt || Date.now() + 24 * 3600e3);
     const ctx = await browser();
     try {
       const page = ctx.pages()[0] ?? (await ctx.newPage());

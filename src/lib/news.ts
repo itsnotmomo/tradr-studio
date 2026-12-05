@@ -32,7 +32,10 @@ export type NewsDraft = {
   version: number;
   suggestionId: string | null;
   /** The day's collab post (one per day): tag this account as collaborator when posting. */
-  collab?: { handle: string; day: string } | null;
+  collab?: { handle: string; day: string;
+    /** #432 (5 Dec 2026): a carousel scheduled on BOTH tradr__app and range.fx = one shared post (scheduled on
+     *  tradr__app with range.fx as collaborator, so it shows on both pages at the same time). */
+    shared?: boolean } | null;
   createdAt: number;
   updatedAt: number;
   approvedAt: number | null;

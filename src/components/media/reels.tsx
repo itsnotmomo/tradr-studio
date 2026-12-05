@@ -20,7 +20,8 @@ import {
   BUCKETS, BUCKET_LABEL, PLAN_MIN_LEAD_MS, RELEASE_LEAD_MS, bucketOf, creditOf, nextFreeSlots, romeAt, romeDay,
   takenTimes, type Bucket,
 } from "@/lib/reels";
-import { LEGACY_PAGE, byHand, handedOver, liveAtOn, pageReady, pagesOf, pageTimes, placeState, placementOn } from "@/lib/pages";
+import { LEGACY_PAGE, byHand, effPage, handedOver, liveAtOn, pageReady, pagesOf, pageTimes, placeState, placementOn } from "@/lib/pages";
+import { CAROUSEL_PAGES, SHARED_PAGE, dailySlots } from "@/lib/daily";
 import { addDays, parseYmd, ymd } from "@/lib/time";
 import { useNews, type Data } from "./board";
 
@@ -804,14 +805,24 @@ export function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
   const { now } = c;
   const many = items.length > 1;
   const one = items[0];
+  // #432 (Mohamed, 5 Dec 2026): the daily plan's slots per page and type; a black carousel always asks which pages
+  // (tradr__app, range.fx or both = one shared post). tradr markets' news posts keep their own page.
+  const kind = items.every(isReel) ? "reels" as const : "posts" as const;
+  const pick = kind === "posts" && !many && initPage !== "tradr_social";
+  const shown = pick ? c.pages.filter((p) => CAROUSEL_PAGES.includes(p.id)) : c.pages;
+  /** Where this carousel already is (shared = both), so "Change the time" starts from it. */
+  const current = pick ? (one.collab?.shared && placeState(one, LEGACY_PAGE, now) === "scheduled" ? [...CAROUSEL_PAGES]
+    : CAROUSEL_PAGES.filter((id) => placeState(one, id, now) === "scheduled")) : [];
   const except = useMemo(() => new Set(items.map((d) => d.id)), [items]);
   const takenBy = useMemo(() => Object.fromEntries(c.ids.map((id) => [id, takenTimes(reels, now, id, except)])), [c.ids, reels, now, except]);
-  const timesOf = (id: string) => pageTimes(c.desk, pageOf(c, id)!);
+  const timesOf = (id: string): string[] => { const t = dailySlots(id, kind); return t.length ? t : pageTimes(c.desk, pageOf(c, id)!); };
   const today = romeDay(now);
-  // Starts on the page asked for, else the first page this reel isn't on yet.
-  const [sel, setSel] = useState<string[]>(() => [initPage && c.ids.includes(initPage) ? initPage
+  // Starts on the page asked for, else the first page this reel isn't on yet. A black carousel starts with NO page:
+  // he picks every time (unless it is already scheduled: then where it is).
+  const [sel, setSel] = useState<string[]>(() => pick ? current : [initPage && c.ids.includes(initPage) ? initPage
     : c.ids.find((id) => ["none", "failed"].includes(placeState(items[0], id, c.now))) ?? c.ids[0]]);
-  const [active, setActive] = useState(sel[0]);
+  const both = pick && CAROUSEL_PAGES.every((id) => sel.includes(id));
+  const [active, setActive] = useState(sel[0] ?? LEGACY_PAGE);
   const [picked, setPicked] = useState<Record<string, When>>(at && initPage ? { [initPage]: at } : {});
   const [from, setFrom] = useState(today);
   const [other, setOther] = useState(false);
@@ -819,54 +830,80 @@ export function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
   const days = Array.from({ length: DAYS_AHEAD }, (_, k) => plusDays(today, k));
 
   /** The day + time for a page (single reel): what was chosen, else where the reel already is there, else the first free default time. */
-  const whenFor = (id: string): When => {
+  /** Times taken on a page; a shared post needs both pages free. */
+  const takenOn = (id: string) => (both && CAROUSEL_PAGES.includes(id) ? new Map([...takenBy[SHARED_PAGE], ...takenBy[LEGACY_PAGE]]) : takenBy[id]);
+  const keyOf = (id: string) => (both && CAROUSEL_PAGES.includes(id) ? LEGACY_PAGE : id);
+  const whenFor = (id0: string): When => {
+    const id = keyOf(id0);
     if (picked[id]) return picked[id];
-    const pl = !many ? placementOn(one, id) : null;
-    if (pl?.plan && placeState(one, id, now) === "scheduled") return { day: pl.plan.day, time: pl.plan.time ?? romeTimeOf(pl.plan.at) };
-    const first = nextFreeSlots(1, { now, slots: timesOf(id), taken: takenBy[id] })[0];
+    const pl = !many ? placementOn(one, effPage(one, id)) : null;
+    if (pl?.plan && placeState(one, effPage(one, id), now) === "scheduled") return { day: pl.plan.day, time: pl.plan.time ?? romeTimeOf(pl.plan.at) };
+    const first = nextFreeSlots(1, { now, slots: timesOf(id), taken: takenOn(id) })[0];
     return first ? { day: first.day, time: first.time } : { day: today, time: timesOf(id)[0] };
   };
   const toggle = (id: string) => {
     setSel((s) => {
-      if (s.includes(id)) return s.length > 1 ? s.filter((x) => x !== id) : s;
+      // A black carousel may have no page ticked (he must choose); elsewhere one page always stays.
+      if (s.includes(id)) { const n = s.filter((x) => x !== id); if (!n.length && !pick) return s; if (n.length) setActive(n[0]); return n; }
       setActive(id); setOther(false);
       return [...s, id];
     });
   };
-  const actCfg = pageOf(c, active)!;
-  const w = whenFor(active);
-  const perDay = useMemo(() => {
+  const actId = sel.includes(active) ? active : sel[0] ?? LEGACY_PAGE;
+  const actCfg = pageOf(c, actId)!;
+  const w = whenFor(actId);
+  const perDay = (() => {
     const m = new Map<string, number>();
-    for (const t of takenBy[active].keys()) { const k = romeDay(t); m.set(k, (m.get(k) ?? 0) + 1); }
+    for (const t of takenOn(actId).keys()) { const k = romeDay(t); m.set(k, (m.get(k) ?? 0) + 1); }
     return m;
-  }, [takenBy, active]);
+  })();
 
   // Problems per selected page (single reel).
   const problem = (id: string): string | null => {
     const x = whenFor(id); const ms = romeAt(x.day, x.time);
-    const pl = placementOn(one, id);
-    if (placeState(one, id, now) === "posted") return "Already posted here.";
-    if (pl.post && pl.post.state !== "failed" && placeState(one, id, now) === "scheduled") return "Already with Instagram here.";
+    const eff = effPage(one, id);
+    const pl = placementOn(one, eff);
+    if (placeState(one, eff, now) === "posted") return "Already posted here.";
+    if (pl.post && pl.post.state !== "failed" && placeState(one, eff, now) === "scheduled") return "Already with Instagram here.";
     if (ms - now < PLAN_MIN_LEAD_MS) return "Too soon (Instagram needs about 35 minutes).";
-    const t = takenBy[id].get(ms);
+    const t = takenOn(id).get(ms);
     if (t) return `“${t.title}” already goes live then.`;
     return null;
   };
   // "Also on…": where the reel already is on pages that aren't being changed here.
-  const also = c.pages.filter((p) => !sel.includes(p.id) && !many).map((p) => ({ p, st: placeState(one, p.id, now), at: liveAtOn(one, p.id) })).filter((x) => x.st === "scheduled" || x.st === "posted");
+  const also = c.pages.filter((p) => !sel.includes(p.id) && !many && !(pick && CAROUSEL_PAGES.includes(p.id))).map((p) => ({ p, st: placeState(one, p.id, now), at: liveAtOn(one, p.id) })).filter((x) => x.st === "scheduled" || x.st === "posted");
 
   // Several reels: each page takes the next free default times, in order.
   const plans = useMemo(() => (many ? Object.fromEntries(sel.map((id) => [id, nextFreeSlots(items.length, { now, slots: timesOf(id), taken: takenBy[id], fromDay: from })])) : {}),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [many, sel, items.length, now, takenBy, from]);
 
-  const bad = many ? sel.some((id) => (plans[id]?.length ?? 0) < items.length) : sel.some((id) => problem(id));
+  const bad = !sel.length || (many ? sel.some((id) => (plans[id]?.length ?? 0) < items.length) : sel.some((id) => problem(id)));
+  // #432: tradr__app and range.fx each get a DIFFERENT reel. A warning, never a block.
+  const sameReel = kind === "reels" && !many && (() => {
+    const on = CAROUSEL_PAGES.filter((id) => sel.includes(id) || ["scheduled", "posted"].includes(placeState(one, id, now)));
+    return on.length > 1 ? "Same reel on tradr__app and range.fx: each page should get a different reel." : null;
+  })();
 
   const go = async () => {
     setBusy(true);
     try {
       let n = 0;
-      if (!many) {
+      if (pick) {
+        // Pages he un-ticked: off the schedule there first (a shared post off tradr__app before it goes on range.fx alone).
+        // Both ticked: the server turns it into the shared post (and clears a separate range.fx placement).
+        let d = one;
+        const off = both ? [] : one.collab?.shared ? (sel[0] === SHARED_PAGE ? [LEGACY_PAGE] : [])
+          : CAROUSEL_PAGES.filter((id) => !sel.includes(id));
+        for (const id of off) {
+          if (placeState(d, id, now) !== "scheduled" || handedOver(placementOn(d, id))) continue;
+          const next = await act(d, "unschedule", { page: id }); if (!next) return; d = next;
+        }
+        const x = whenFor(sel[0]);
+        if (both) { if (await act(d, "plan", { day: x.day, time: x.time, page: LEGACY_PAGE, shared: true })) n++; }
+        else if (await act(d, "plan", { day: x.day, time: x.time, page: sel[0] })) n++;
+        if (n) toast(both ? `Scheduled ${when(romeAt(x.day, x.time))}: one shared post on tradr__app and range.fx.` : `Scheduled ${when(romeAt(x.day, x.time))} on ${pageOf(c, sel[0])!.name}.`, { ms: 2800 });
+      } else if (!many) {
         for (const id of sel) { const x = whenFor(id); if (await act(one, "plan", { day: x.day, time: x.time, page: id })) n++; }
         if (n) toast(sel.length === 1 ? `Scheduled ${when(romeAt(w.day, w.time))}.` : `Scheduled on ${n} page${n === 1 ? "" : "s"}.`, { ms: 2400 });
       } else {
@@ -885,9 +922,9 @@ export function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
       {also.length > 0 && (
         <p className="pg-also">Also on {also.map((x) => `${x.p.name}, ${x.st === "posted" ? "posted" : x.at ? SHORT.format(x.at) : "scheduled"}`).join(" · ")}</p>
       )}
-      <div className="sc-label">Pages</div>
+      <div className="sc-label">{pick ? "Which pages? Pick one or both" : "Pages"}</div>
       <div className="pg-pick">
-        {c.pages.map((p) => (
+        {shown.map((p) => (
           <button key={p.id} className="pg-chip" aria-pressed={sel.includes(p.id)} onClick={() => toggle(p.id)} style={{ "--pc": p.color } as React.CSSProperties}>
             <i className="pg-dot" />{p.name}
           </button>
@@ -896,7 +933,9 @@ export function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
 
       {!many ? (
         <>
-          {sel.length > 1 && (
+          {pick && !sel.length && <p className="sc-warn">Pick tradr__app, range.fx or both.</p>}
+          {both && <p className="pg-shared">Both = one shared post: it goes out on tradr__app with range.fx as collaborator, so it shows on both pages at the same time.</p>}
+          {sel.length > 1 && !both && (
             <ul className="pg-sum">
               {sel.map((id) => (
                 <li key={id} style={{ "--pc": pageOf(c, id)!.color } as React.CSSProperties} data-on={active === id || undefined}>
@@ -905,10 +944,10 @@ export function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
               ))}
             </ul>
           )}
-          <div className="sc-label">Day{sel.length > 1 ? ` · ${actCfg.name}` : ""}</div>
+          <div className="sc-label">Day{sel.length > 1 && !both ? ` · ${actCfg.name}` : ""}</div>
           <div className="sc-days">
             {days.map((x) => (
-              <button key={x} className="sc-day" aria-pressed={w.day === x} onClick={() => setPicked((m) => ({ ...m, [active]: { day: x, time: whenFor(active).time } }))}>
+              <button key={x} className="sc-day" aria-pressed={w.day === x} onClick={() => setPicked((m) => ({ ...m, [keyOf(actId)]: { day: x, time: whenFor(actId).time } }))}>
                 <b>{x === today ? "Today" : x === plusDays(today, 1) ? "Tmrw" : DAY_FMT.format(new Date(`${x}T12:00:00Z`)).split(" ")[0]}</b>
                 <span>{DAY_FMT.format(new Date(`${x}T12:00:00Z`)).split(" ").slice(1).join(" ")}</span>
                 <i>{"•".repeat(Math.min(3, perDay.get(x) ?? 0))}</i>
@@ -917,27 +956,28 @@ export function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
           </div>
           <div className="sc-label">Time <span className="faint">(Rome)</span></div>
           <div className="sc-times">
-            {timesOf(active).map((t) => {
+            {timesOf(actId).map((t) => {
               const ms = romeAt(w.day, t);
-              const by = takenBy[active].get(ms);
+              const by = takenOn(actId).get(ms);
               const off = ms - now < PLAN_MIN_LEAD_MS;
               return (
-                <button key={t} className="sc-time" aria-pressed={!other && w.time === t} disabled={off || !!by} onClick={() => { setOther(false); setPicked((m) => ({ ...m, [active]: { day: w.day, time: t } })); }}>
-                  <b>{t}</b><span>{off ? "Passed" : by ? `Taken: ${by.title}` : "Free"}</span>
+                <button key={t} className="sc-time" aria-pressed={!other && w.time === t} disabled={off || !!by} onClick={() => { setOther(false); setPicked((m) => ({ ...m, [keyOf(actId)]: { day: w.day, time: t } })); }}>
+                  <b>{t}</b><span>{off ? "Passed" : by ? `Taken: ${by.title}` : `Free · ${kind === "reels" ? "reel" : "post"}`}</span>
                 </button>
               );
             })}
             <label className="sc-time sc-other" aria-pressed={other}>
               <b>Other</b>
-              <input type="time" value={other ? w.time : ""} step={300} onFocus={() => setOther(true)} onChange={(e) => { setOther(true); if (e.target.value) setPicked((m) => ({ ...m, [active]: { day: w.day, time: e.target.value } })); }} aria-label="Other time" />
+              <input type="time" value={other ? w.time : ""} step={300} onFocus={() => setOther(true)} onChange={(e) => { setOther(true); if (e.target.value) setPicked((m) => ({ ...m, [keyOf(actId)]: { day: w.day, time: e.target.value } })); }} aria-label="Other time" />
             </label>
           </div>
           {sel.map((id) => { const pr = problem(id); return pr ? <p key={id} className="sc-warn">{pageOf(c, id)!.name}: {pr}</p> : null; })}
-          {sel.some((id) => { const pg = pageOf(c, id)!; return !pageReady(pg); }) && (
+          {sameReel && <p className="sc-warn">{sameReel}</p>}
+          {sel.some((id) => { const pg = pageOf(c, id)!; return !pageReady(pg) && !(both && id === SHARED_PAGE); }) && (
             <p className="pg-hand">{sel.filter((id) => !pageReady(pageOf(c, id)!)).map((id) => pageOf(c, id)!.name).join(", ")}: the poster isn&apos;t set up for {sel.filter((id) => !pageReady(pageOf(c, id)!)).length > 1 ? "these pages" : "this page"} yet, so you post by hand (Tradr Media reminds you at the time).</p>
           )}
           <button className="btn primary sc-go" disabled={busy || bad} onClick={go}>
-            {busy ? <Spinner /> : sel.length === 1 ? `Schedule · ${label(sel[0])}` : `Schedule on ${sel.length} pages`}
+            {busy ? <Spinner /> : !sel.length ? "Pick the pages first" : both ? `Schedule · both pages ${relDay(w.day, now)}, ${w.time}` : sel.length === 1 ? `Schedule · ${label(sel[0])}` : `Schedule on ${sel.length} pages`}
           </button>
         </>
       ) : (
@@ -962,7 +1002,7 @@ export function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
           <button className="btn primary sc-go" disabled={busy || bad} onClick={go}>{busy ? <Spinner /> : `Schedule ${items.length} reels${sel.length > 1 ? ` on ${sel.length} pages` : ""}`}</button>
         </>
       )}
-      <p className="sc-foot">For @tradr__app the Mac hands each reel to Instagram&apos;s scheduler 2 hours before it goes live; other pages work the same once they&apos;re connected (Settings → Pages). Until then you can change or unschedule it here.</p>
+      <p className="sc-foot">For @tradr__app the Mac hands each post or reel to Instagram&apos;s scheduler 2 hours before it goes live; other pages work the same once they&apos;re connected (Settings → Pages). Until then you can change or unschedule it here.</p>
     </SheetBox>
   );
 }

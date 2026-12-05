@@ -8,7 +8,8 @@ import useSWR from "swr";
 import { fetcher, api } from "@/lib/client/api";
 import { useToast } from "@/components/toast";
 import { endSlideOf, isReel, type NewsDesk, type NewsDraft } from "@/lib/news";
-import { LEGACY_PAGE, byHand, handedOver, liveAtOn, pagesOf, placementOn, placeState } from "@/lib/pages";
+import { LEGACY_PAGE, byHand, effPage, handedOver, liveAtOn, pagesOf, placementOn, placeState } from "@/lib/pages";
+import { CAROUSEL_PAGES } from "@/lib/daily";
 import { pageById, HUB_PAGES, REVIEW_PAGE, type HubPage, type HubPageId, type ItemState, type TypeId } from "@/lib/hub";
 import type { ItemMedia, MediaItem, MediaRequest } from "@/lib/items";
 import { isNewsletter } from "@/lib/newsletter";
@@ -61,7 +62,8 @@ export function homeOf(d: NewsDraft, now: number): HubPageId {
 const visible = (d: NewsDraft) => !d.trashedAt && d.status !== "rejected";
 
 function fromNews(d: NewsDraft, page: HubPage, type: TypeId, desk: NewsDesk, now: number): G {
-  const ig = page.igPage!;
+  // A shared carousel (#432): its range.fx side is tradr__app's placement (one post, both pages).
+  const ig = effPage(d, page.igPage!);
   const st = placeState(d, ig, now);
   const pl = placementOn(d, ig);
   const state: ItemState = st === "scheduled" ? "scheduled" : st === "posted" ? "posted" : "draft";
@@ -71,6 +73,12 @@ function fromNews(d: NewsDraft, page: HubPage, type: TypeId, desk: NewsDesk, now
   if (st === "failed") note = `Instagram hand-over failed: ${pl.post?.error ?? "unknown error"}. Schedule it again, or post it by hand.`;
   else if (state === "scheduled" && pageCfg && byHand(pl, pageCfg)) note = "Post it by hand at that time: the Mac's poster isn't set up for this page yet.";
   else if (state === "scheduled" && handedOver(pl)) note = pl.post?.state === "queued" || pl.post?.state === "running" ? "Being handed to Instagram now." : "On Instagram's schedule. To change it, use Instagram (Scheduled content).";
+  // #432 (5 Dec 2026): tradr__app and range.fx each get a different reel.
+  if (isReel(d) && state === "scheduled" && CAROUSEL_PAGES.includes(page.igPage!)) {
+    const other = CAROUSEL_PAGES.find((x) => x !== page.igPage)!;
+    if (placeState(d, other, now) === "scheduled") note = `${note ? `${note} ` : ""}Same reel is also scheduled on ${other === LEGACY_PAGE ? "tradr__app" : "range.fx"}: each page should get a different reel.`;
+  }
+  if (d.collab?.shared && !isReel(d)) note = `${note ? `${note} ` : ""}Shared post: goes out on tradr__app and range.fx together (range.fx as collaborator).`;
   const media: ItemMedia[] = d.slides.map((s) => ({ url: s.url, kind: s.kind, w: s.w, h: s.h, poster: s.poster ?? null }));
   const end = !isReel(d) && !d.noEnd ? endSlideOf(desk as NewsDesk) : null;
   if (end && type === "posts") media.push({ url: end.url, kind: "image", w: 1080, h: 1350 });
@@ -111,7 +119,7 @@ export function galleryOf(data: HubData, page: HubPage, type: TypeId, now: numbe
     const ig = page.igPage;
     return data.drafts
       .filter((d) => visible(d) && (type === "reels" ? isReel(d) : !isReel(d)))
-      .filter((d) => homeOf(d, now) === page.id || placeState(d, ig, now) !== "none")
+      .filter((d) => homeOf(d, now) === page.id || placeState(d, effPage(d, ig), now) !== "none")
       .map((d) => fromNews(d, page, type, data.desk, now));
   }
   return data.items.filter((it) => !it.trashedAt && it.page === page.id && it.type === type).map(fromItem);
