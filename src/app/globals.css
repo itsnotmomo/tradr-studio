@@ -792,3 +792,6 @@ dialog.sheet::backdrop { background: rgba(20, 20, 18, .35); }
 .hb-type-n { margin-left: 8px; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 12.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
 .rvw-tabs { margin-top: 16px; }
 .rvw-list { margin-top: 4px; }
+
+/* #432 (5 Dec 2026): our own tradr__app carousels, marked so he sees which are ours (not remakes) */
+.hb-orig { position: absolute; top: 38px; left: 8px; font-size: 11px; font-weight: 750; line-height: 1; padding: 5px 8px; border-radius: 999px; background: #2BB592; color: #000; }

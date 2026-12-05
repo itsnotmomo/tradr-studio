@@ -122,7 +122,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
       </div>
 
       <aside className="rv-panel">
-        <div className="hbv-state"><span className="hb-pill" data-s={g.state}>{STATE_LABEL[g.state]}</span><span>{where} · {page.name}</span></div>
+        <div className="hbv-state"><span className="hb-pill" data-s={g.state}>{STATE_LABEL[g.state]}</span>{news?.original && <span className="hb-pill" style={{ background: "#2BB592", color: "#000" }}>Original</span>}<span>{where} · {page.name}</span></div>
         <div className="rv-title">{g.title}</div>
         {g.note && <div className="hbv-note">{g.note}</div>}
         {actions.primary.length > 0 && (
@@ -162,6 +162,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
               {news.ref.likes != null && <span className="hbv-likes">♥ {news.ref.likes.toLocaleString("en-US")}</span>}
             </div>
           )}
+          {news?.original && <div><span>Made by</span>Us: an Original, not a remake</div>}
           {news && !news.ref && srcsOf(news).length > 0 && (
             <div className="hbv-srcs"><span>Sources</span>
               <span>{srcsOf(news).map((s) => <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="rg-link">{s.label || hostOf(s.url)}</a>)}</span>
