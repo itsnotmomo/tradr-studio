@@ -13,10 +13,13 @@
 // shorter title). check-frame1.jpg, check-1.7s.jpg and check-end.jpg are written next to the clip: LOOK at them every time.
 // Writes clip.mp4 + poster.jpg next to the json; deletes the download. Then: desk.ts reel <reel.json> with
 // "video": "clip.mp4", "poster": "poster.jpg", "home": "tradr_social", "source": {…}.
+// Sound (Mohamed, 6 Dec 2026: "audio is too low"): every clip gets loudness.ts's speech step (gentle compression, two-pass
+// loudnorm to -12 LUFS, true peak -1 dBTP; picture copied), and a clip whose final loudness is outside -13 to -11 LUFS is refused.
 import { readFile, writeFile, rm, mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { chromium } from "playwright-core";
+import { fixLoudness, loudnessProblems, measure } from "./loudness";
 
 const secs = (v: string | number) => typeof v === "number" ? v : String(v).split(":").reduce((a, x) => a * 60 + Number(x), 0);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
@@ -103,21 +106,26 @@ async function main() {
     else throw new Error(`the card (${ch}px) can't fit without covering the face (head ${hTop}-${hBot}px): pick another moment, a shorter title or sub`);
     const placed = await card(c.title, c.sub || "", png, top);
     if (hBot != null && placed.bottom > hTop! - GAP && placed.top < hBot + GAP) throw new Error(`card ${placed.top}-${placed.bottom}px would touch the head ${hTop}-${hBot}px`);
-    const out = path.join(dir, "clip.mp4");
+    const out = path.join(dir, "clip.mp4"), quiet = path.join(dl, "quiet.mov"); // lossless sound until the one AAC encode in loudness.ts
     const fc = [
       `[0:v]${frame},fps=30[v]`,
       `[1:v]format=rgba,fade=t=in:st=0:d=0.25:alpha=1,fade=t=out:st=${hold - 0.4}:d=0.4:alpha=1[o]`,
       `[v][o]overlay=0:0:enable='lt(t,${hold})':format=auto,format=yuv420p[out]`,
     ].join(";");
     execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", raw, "-loop", "1", "-t", String(hold), "-i", png, "-filter_complex", fc,
-      "-map", "[out]", "-map", "0:a:0", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-c:a", "aac", "-b:a", "160k",
-      "-movflags", "+faststart", "-shortest", out], { stdio: "inherit", timeout: 20 * 60e3 });
+      "-map", "[out]", "-map", "0:a:0", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-c:a", "pcm_s16le",
+      "-movflags", "+faststart", "-shortest", quiet], { stdio: "inherit", timeout: 20 * 60e3 });
+    // Speech loudness to -12 LUFS / -1 dBTP (picture copied), then the check: refuse a clip outside -13 to -11 LUFS.
+    const loud = fixLoudness(quiet, out);
+    const final = measure(out), bad = loudnessProblems(final);
+    if (bad.length) { await rm(out, { force: true }); throw new Error(`clip refused, sound: ${bad.join("; ")} (source was ${loud.before.i} LUFS)`); }
     execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", "1.2", "-i", out, "-frames:v", "1", "-q:v", "3", path.join(dir, "poster.jpg")]);
     // Frames to LOOK at every time: the first frame, the middle and the end of the card.
     for (const [name, t] of [["check-frame1.jpg", 0], ["check-1.7s.jpg", hold / 2], ["check-end.jpg", Math.max(0, hold - 0.5)]] as const)
       execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", String(t), "-i", out, "-frames:v", "1", "-q:v", "3", path.join(dir, name)]);
     const probe = JSON.parse(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration", "-of", "json", out], { encoding: "utf8" }));
     console.log(JSON.stringify({ video: "clip.mp4", poster: "poster.jpg", duration: Number(probe.format.duration), streams: probe.streams,
+      loudness: { before: loud.before, after: final, denoise: loud.denoise, normalization: loud.normalization },
       card: { top: placed.top, bottom: placed.bottom, where }, head: hBot == null ? null : { top: hTop, bottom: hBot, framesWithFace: `${found.length}/5` },
       look: ["check-frame1.jpg", "check-1.7s.jpg", "check-end.jpg"] }));
   } finally { await rm(dl, { recursive: true, force: true }); }
