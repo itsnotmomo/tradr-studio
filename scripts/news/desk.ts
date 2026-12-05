@@ -547,7 +547,7 @@ async function main() {
     case "weekly": {
       const text = args.join(" ").trim();
       if (!text) throw new Error('weekly "<five lines>"');
-      await sendPush("Tradr News: what I learned this week", text.slice(0, 3500), "/tradr-markets/posts");
+      await sendPush("Tradr News: what I learned this week", text.slice(0, 3500), "/tradr-markets/review");
       await mutateNewsDesk((d) => { d.weeklyAt = Date.now(); });
       console.log("weekly sent");
       break;

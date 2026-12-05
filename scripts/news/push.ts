@@ -42,11 +42,11 @@ async function batch(since: number, slot: string) {
   if (!made.length) {
     const s = (desk.lastRunAt ?? 0) >= since ? desk.lastRunSummary || "" : "";
     const why = (/skipped:\s*([\s\S]*)$/i.exec(s)?.[1] ?? s ?? "").trim().slice(0, 300) || "the run didn't say why.";
-    return sendPush("No new drafts this run", `The ${slot} run made nothing. Why: ${why}`, "/tradr-markets/posts");
+    return sendPush("No new drafts this run", `The ${slot} run made nothing. Why: ${why}`, "/tradr-markets/review");
   }
   const lines = made.map((d) => `${pageName(d.home)}${d.kind === "reel" ? " reel" : ""} · ${d.title.replace(/\s+/g, " ").slice(0, 90)}`);
   const anyMarkets = made.some((d) => (d.home ?? "tradr_social") === "tradr_social");
-  return sendPush(`${made.length} new draft${made.length === 1 ? "" : "s"} ready`, lines.join("\n"), anyMarkets ? "/tradr-markets/posts" : "/tradr-app/posts");
+  return sendPush(`${made.length} new draft${made.length === 1 ? "" : "s"} ready`, lines.join("\n"), anyMarkets ? "/tradr-markets/review" : "/tradr-app/posts");
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -54,7 +54,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   (async () => {
     if (cmd === "send") { if (!a || !b) throw new Error('send "<title>" "<message>" [path]'); return sendPush(a, b, c || "/"); }
     if (cmd === "batch") return batch(Number(a), b || "");
-    if (cmd === "failed") return sendPush("News run failed", `The ${a || ""} run didn't finish: ${(b || "no reason given").slice(0, 300)}. Sara has the details in HQ.`, "/tradr-markets/posts");
+    if (cmd === "failed") return sendPush("News run failed", `The ${a || ""} run didn't finish: ${(b || "no reason given").slice(0, 300)}. Sara has the details in HQ.`, "/tradr-markets/review");
     throw new Error("push.ts send|batch|failed");
   })().then((r) => { console.log(r); process.exit(0); }, (e) => { console.error(e instanceof Error ? e.message : e); process.exit(1); });
 }

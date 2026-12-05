@@ -358,7 +358,7 @@ function Status({ d, s, platform, now }: { d: NewsDraft; s: PlatformState; platf
 // ---------- Previews ----------
 
 /** Instagram: the carousel at a size you can read, swipe or arrows, tap for full screen. */
-function Carousel({ slides, reel = false }: { slides: (NewsSlide & { fixed?: boolean })[]; reel?: boolean }) {
+export function Carousel({ slides, reel = false }: { slides: (NewsSlide & { fixed?: boolean })[]; reel?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [i, setI] = useState(0);
   const [open, setOpen] = useState<number | null>(null);
@@ -408,7 +408,7 @@ function TweetPreview({ d, hook, reel = false }: { d: NewsDraft; hook?: NewsSlid
   );
 }
 
-function TextBlock({ label, text, onCopy }: { label: string; text: string; onCopy: () => void }) {
+export function TextBlock({ label, text, onCopy }: { label: string; text: string; onCopy: () => void }) {
   const [more, setMore] = useState(false);
   return (
     <div>
@@ -743,7 +743,7 @@ function Lightbox({ slides, start, reel = false, onClose }: { slides: NewsSlide[
 }
 
 
-function Facts({ label, tone, items }: { label: string; tone: string; items: string[] }) {
+export function Facts({ label, tone, items }: { label: string; tone: string; items: string[] }) {
   return (
     <div>
       <div className="news-label" style={{ color: tone }}>{label}</div>

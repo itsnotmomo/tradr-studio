@@ -787,3 +787,8 @@ dialog.sheet::backdrop { background: rgba(20, 20, 18, .35); }
 @media (min-width: 640px) { .hb-isheet-media img { max-height: 56dvh; } }
 .hbv-slide { display: block; box-sizing: border-box; }
 .hbv-slide img, .hbv-slide video { display: block; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; border-radius: 0; }
+
+/* tradr markets → To review (#432, 5 Dec 2026) */
+.hb-type-n { margin-left: 8px; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 12.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.rvw-tabs { margin-top: 16px; }
+.rvw-list { margin-top: 4px; }
