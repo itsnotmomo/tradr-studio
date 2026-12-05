@@ -245,6 +245,7 @@ function Tile({ g, shape, now, onOpen }: { g: G; shape: string; now: number; onO
     <button className={`hb-tile ${shape}`} onClick={() => onOpen(g.id)} aria-label={g.title}>
       {g.cover ? <img src={g.cover} alt="" loading="lazy" /> : vid ? <video src={`${g.media[0].url}#t=0.1`} muted playsInline preload="metadata" /> : <span className="rg-nocover"><Icon name="image" size={26} /></span>}
       <StatePill g={g} now={now} />
+      {g.draft?.original && <span className="hb-orig">Original</span>}
       {g.media.length > 1 && <span className="hb-count">{g.media.length}</span>}
       {vid && g.media.length === 1 && <span className="hb-count">▶</span>}
       <span className="rg-foot"><span className="rg-title">{g.title}</span></span>
