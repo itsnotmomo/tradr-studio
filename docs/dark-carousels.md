@@ -11,6 +11,22 @@
   Originals. `scripts/news/technical.ts` leaves out the ones their words give away (caption + words on the slides) in
   `latest.ts` and `desk.ts darkrefs`; the run looks at the slides for the rest (`darkskip`). Check:
   `npx tsx scripts/news/technical-check.ts`.
+- **DON'T MAKE (Mohamed, 5 Dec 2026: "for the ones I put in Trash, look at how they're made and stop making them").**
+  Read from the 21 tradr__app drafts he trashed with a tap (4-5 Dec) next to the 32 he kept or posted. Never as a
+  remake (fresh or saved), never as an Original:
+  1. Trading-method lessons: chart tools, setups, indicators, order flow, contract specs, platform colours, risk:reward
+     or win-rate tables, broker/market comparisons (Futures vs CFDs). He binned every one.
+  2. Long text explainers: 5-12 slides of small paragraphs or numbered rules (12 boring rules, 5 stages every trader
+     goes through, the strategy-hopping loop, 7 differences). A post you have to read is out.
+  3. Number-heavy history and stat carousels: timelines, dates, record falls, dollar losses, recovery tables, reading
+     lists. All 5 of our Originals so far are in Trash (worst day, 400 years, 5 books, 5 losses, after the crash).
+  4. His own grid's idea again (prop firm trader vs owner, career journeys, chart colours part 2), even from another account.
+  5. Our own "inspired" carousels in a grey look with a small footer and no ending slide (4 Dec).
+  **What he keeps:** one strong picture or simple diagram about trader mindset or trader life that reads in two seconds
+  (dopamine chart, holding a trade: expectation vs reality, in/out of my control, market psychology cycle, market tier
+  list, trading vs social life, the toggles), punchy one-liners, and few-slide lists with one big idea per slide
+  (7 deadly sins, 3 greatest traders). "Explanatory" means that: a diagram that explains at a glance, not a lesson.
+  The same list is `DONT_MAKE` in `scripts/news/technical.ts`; `latest.ts` and `desk.ts darkrefs` print it as `dontMake`.
 - **Always OUR theme, matching his @tradr__app grid**, whatever the original looks like (light, coloured, another
   brand's style): black background, white text, Tradr green accents, our fonts and spacing (see "The look" below).
   Charts and diagrams are redrawn cleanly in our colours. **No other brand's logos, watermarks, handles or app UI**
@@ -29,15 +45,19 @@
 - **Per news run (08:00, 17:00; Mohamed, 5 Dec 2026): 2 drafts to choose from.** 1 EXACT remake of a post TradeSpad,
   TradeZella or zcfxtrading published in the last 24 h (their most liked so far; read by `scripts/news/latest.ts read`:
   only those 3 accounts, a handful of pages, 1-2 min apart, separate signed-out profile, never @tradr__app's, stops at
-  any warning, max 40 pages a day, everything saved so nothing is read twice; technical chart posts never; nothing fresh and
-  non-technical → no remake, the Original only, and the push says so) + 1 ORIGINAL in this dark style (`"original": true`, badge "Original"), built like the 3 he liked (worst days,
-  5 books, 400 years): viral pattern, unique angle, best graphic, every fact in `sources`. Both pass the repeat check
+  any warning, max 40 pages a day, everything saved so nothing is read twice; technical chart posts and "Don't make" never;
+  **nothing fresh passes → the most liked unused SAVED post** (`desk.ts darkrefs` pool, never technical, never "Don't
+  make", never a repeat; Mohamed 5 Dec: "definitely fall back", so every run gives 2 drafts; switch `NOTHING_FRESH` in
+  `latest.ts`, printed as `ifNothingFresh`), and the push says which) + 1 ORIGINAL in this dark style (`"original": true`,
+  badge "Original"): viral pattern, unique angle, best graphic, every fact in `sources`, and shaped like what he KEEPS
+  (one picture or simple diagram about trader mindset or life), never like the 5 Originals he trashed (see DON'T MAKE). Both pass the repeat check
   (words + pictures vs his 51 posts, Drafts, Trash) and carry an idea check; never "signal" (slides are read too).
 - Caption in HIS style (see "Captions" below). Nothing is scheduled or posted.
 - X: tradr__app posts no longer send a copy to X (Mohamed, 4 Dec 2026). Instagram only.
-- Examples, 5 Dec: Order flow tools, Trendline break strategy, What most traders do vs what you should do (TradeZella),
-  "SMC" trap (zcfxtrading), Risk:reward vs win rate (manfxtrade); restyled: How to Read Volume Profile (was TradeZella
-  purple), One Bad Day (their blue line → green). Generators: ~/Documents/Tradr/Marketing work/tradr-432-7-step7b/src/.
+- Examples he KEPT (5 Dec): Dopamine chart (posted), What most traders do vs what you should do (TradeZella), One Bad
+  Day (their blue line → green), Market psychology, In my control vs out of my control. (Order flow tools, Trendline break,
+  "SMC" trap, Risk:reward vs win rate and Volume Profile are in his Trash: technique, never again.) Generators:
+  ~/Documents/Tradr/Marketing work/tradr-432-7-step7b/src/.
 
 ## Captions: his style (#432.7, read from all 46 of his Oct–Nov tradr__app posts)
 Every one of his captions is three parts, separated by a blank line (src/lib/caption.ts `tradrAppCaption`; `desk.ts

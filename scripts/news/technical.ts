@@ -24,3 +24,18 @@ export function technicalKind(...texts: (string | null | undefined)[]): string |
 }
 
 export const TECHNICAL_RULE = "never technical chart posts for tradr__app (Mohamed, 5 Dec): footprint / order flow, volume profile, indicators, chart patterns and setups explained on charts, platform settings";
+
+/** #432 (Mohamed 5 Dec: "for the ones I put in Trash, look at how they're made and stop making them"). Read from the 21
+ *  tradr__app drafts he trashed with a tap (4-5 Dec) next to the 32 he kept or posted. Every run reads this before it
+ *  picks a remake or builds the Original; the same lines are in docs/dark-carousels.md and the Taste box. */
+export const DONT_MAKE: string[] = [
+  "Trading-method lessons: chart tools, setups, indicators, order flow, contract specs, platform colours, risk:reward or win-rate tables, broker/market comparisons (Futures vs CFDs). He binned every one.",
+  "Long text explainers: 5-12 slides of small paragraphs or numbered rules (12 boring rules, 5 stages, the strategy loop, 7 differences). A post you have to read is out.",
+  "Number-heavy history and stat carousels: timelines, dates, record falls, dollar losses, recovery tables, reading lists (all 5 of our Originals so far: worst days, 400 years, 5 books, 5 losses, after the crash).",
+  "Anything that is his own grid's idea again (prop firm trader vs owner, career journeys, chart colours part 2), even from another account.",
+  "Our own 'inspired' carousels in a grey look with a small footer and no ending slide (4 Dec).",
+];
+/** What he keeps (same evidence): one strong picture or simple diagram about trader mindset or trader life, read in
+ *  two seconds (dopamine chart, expectation vs reality, in/out of my control, market psychology cycle, market tier list,
+ *  trading vs social life), short punchy one-liners, and few-slide lists where each slide is one big idea. */
+export const KEEP_MAKING = "one strong picture or simple diagram about trader mindset or trader life, read in two seconds; punchy one-liners; few-slide lists with one big idea per slide";
