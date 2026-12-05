@@ -42,6 +42,7 @@ import { INSPO_ACCOUNT_ORDER, isHubPageId } from "@/lib/hub";
 import { tradrAppCaptionProblems } from "@/lib/caption";
 import { renderEnds, renderSpec, type Spec } from "./render";
 import { inspoImages, ocr, repeatCheck } from "./repeat";
+import { TECHNICAL_RULE, technicalKind } from "./technical";
 
 const [cmd, ...args] = process.argv.slice(2);
 
@@ -349,7 +350,7 @@ async function reqDone(requestId: string, draftId: string) {
  *  exact" requests for tradr__app Posts first, then saved posts in his account order (TradeSpad, TradeZella, zcfxtrading,
  *  then the rest by size), most liked first. Skipped: posted or drafted already (Trash too), marked No or done in
  *  Inspiration, on the skip list (.news/dark-skip.json: made by him under another title, facts no longer true), and
- *  carousels whose slides aren't all saved (listed as needsFullSlides). Read only. */
+ *  carousels whose slides aren't all saved (listed as needsFullSlides), and technical chart posts (5 Dec, technical.ts). Read only. */
 async function darkRefs(n: number) {
   const [inspo, posts, drafts, reqs, skip] = await Promise.all([listInspo(), listPosts(), listNews(), listRequests(), readSkip()]);
   const used = new Set<string>([
@@ -367,7 +368,7 @@ async function darkRefs(n: number) {
   const openRequests = app.filter((r) => r.mode === "exact").map((r) => {
     const i = byId.get(r.ref.id);
     return { requestId: r.id, inspoId: r.ref.id, handle: r.ref.username, url: r.ref.url, likes: i?.likes ?? null, format: i?.format ?? null,
-      text: r.ref.description.slice(0, 400), images: (i?.images ?? []).map((m) => m.url), fullSlides: i ? full(i) : false, skipped: i ? why(i) : "not in Inspiration" };
+      text: r.ref.description.slice(0, 400), images: (i?.images ?? []).map((m) => m.url), fullSlides: i ? full(i) : false, skipped: i ? why(i) : "not in Inspiration", technical: technicalKind(r.ref.description, i?.description) };
   });
   const notExact = app.filter((r) => r.mode !== "exact").map((r) => ({ requestId: r.id, mode: r.mode, handle: r.ref.username, url: r.ref.url }));
   const counts = new Map<string, number>();
@@ -381,15 +382,18 @@ async function darkRefs(n: number) {
   const pool: ReturnType<typeof item>[] = [];
   const needsFullSlides: { handle: string | null; url: string | null; likes: number | null }[] = [];
   const skipped: { handle: string | null; url: string | null; likes: number | null; why: string }[] = [];
+  const technical: { handle: string | null; url: string | null; likes: number | null; why: string }[] = [];
   for (const i of ordered) {
     const w = why(i);
+    // Mohamed 5 Dec: never technical chart posts for tradr__app (caption + words on the slides, OCR cached).
+    if (!w && pool.length < n) { const k = technicalKind(i.description, ...(await ocr(i.images.map((m) => m.url)))); if (k) { technical.push({ handle: i.username, url: i.url, likes: i.likes, why: k }); continue; } }
     if (w) { if (pool.length < n && skipped.length < 30) skipped.push({ handle: i.username, url: i.url, likes: i.likes, why: w }); continue; }
     if (!full(i)) { if (needsFullSlides.length < 10) needsFullSlides.push({ handle: i.username, url: i.url, likes: i.likes }); continue; }
     if (pool.length < n) pool.push(item(i));
   }
   const ours = posts.map((p) => ({ title: p.title, inspoId: (p as { inspoId?: string | null }).inspoId ?? null, image: JSON.stringify(p.variants).match(/https:[^"]+\.(?:png|jpg)/)?.[0] ?? null })).filter((p) => p.image);
-  console.log(JSON.stringify({ rule: "exact content, our look (Mohamed, 4-5 Dec): same words, order, slide count and diagrams as the original, always redone in our theme (black, white, Tradr green/red, Inter + mono, like the @tradr__app grid); explanatory posts first; our ending slide is added by `carousel`",
-    openRequests, notExact, pool, needsFullSlides, skipped, oursPosted: ours }, null, 1));
+  console.log(JSON.stringify({ rule: "exact content, our look (Mohamed, 4-5 Dec): same words, order, slide count and diagrams as the original, always redone in our theme (black, white, Tradr green/red, Inter + mono, like the @tradr__app grid); explanatory posts first; our ending slide is added by `carousel`; " + TECHNICAL_RULE + " (left out: technical)",
+    openRequests, notExact, pool, needsFullSlides, skipped, technical: technical.slice(0, 100), oursPosted: ours }, null, 1));
 }
 
 async function darkSkip(code: string, reason: string) {
