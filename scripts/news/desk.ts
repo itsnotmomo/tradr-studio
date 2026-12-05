@@ -21,6 +21,8 @@
 //   darkrefs [n]                   #432.7: posts to remake exactly for tradr__app (his account order, most liked first),
 //                                  the skipped ones and why, carousels that need full slides
 //   darkskip <shortcode> "<why>"   #432.7: never remake this post (he made it himself / facts no longer true); kept in .news/dark-skip.json
+//   repeatcheck <inspoId|shortcode|link|slide files…>  #432 (5 Dec): is this post already on tradr__app (Posted, Drafts or Trash)?
+//                                  compares the words and pictures of every slide; lists every posted post's idea to judge by eye
 //   reqdone <requestId> <draftId>  #432.5: an Inspiration request was made into that draft
 // Specs may carry (#432.5) "home": page id (tradr_social = tradr markets, tradr_app), "source": {name, handle?, url}
 // (clip reels), "ref": {handle, url, image?, how: "exact", inspoId?, requestId?, likes, images[], ownEnd?} (remakes; "inspired"
@@ -38,6 +40,7 @@ import { listInspo, listPosts, listRequests, mutateRequest } from "@/lib/server/
 import { INSPO_ACCOUNT_ORDER, isHubPageId } from "@/lib/hub";
 import { tradrAppCaptionProblems } from "@/lib/caption";
 import { renderEnds, renderSpec, type Spec } from "./render";
+import { inspoImages, repeatCheck } from "./repeat";
 
 const [cmd, ...args] = process.argv.slice(2);
 
@@ -62,7 +65,7 @@ function extras(raw: Extras) {
     out.ref = { handle: String(raw.ref.handle).replace(/^@/, ""), url: raw.ref.url ?? null, image: raw.ref.image ?? null, how: "exact", inspoId: raw.ref.inspoId ?? null, requestId: raw.ref.requestId ?? null,
       likes: typeof raw.ref.likes === "number" ? raw.ref.likes : null,
       images: Array.isArray(raw.ref.images) ? raw.ref.images.filter((u) => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 20) : null,
-      ...(raw.ref.ownEnd ? { ownEnd: true } : {}) };
+      ...(raw.ref.ownEnd ? { ownEnd: true } : {}), ...(raw.ref.ideaCheck ? { ideaCheck: String(raw.ref.ideaCheck).slice(0, 400) } : {}) };
   }
   if (raw.noEnd) out.noEnd = true;
   return out;
@@ -240,6 +243,15 @@ async function exactCheck(raw: { slides: string[]; caption: string; ref?: NewsDr
     const others = (await listNews()).filter((d) => !d.trashedAt && d.status !== "rejected" && d.ref && (d.ref.inspoId === r.inspoId || shortcodeOf(d.ref.url) === shortcodeOf(r.url)) && d.id !== (raw as { draftId?: string }).draftId);
     if (others.length) errs.push(`already drafted on tradr__app (${others.map((d) => d.id.slice(0, 8)).join(", ")})`);
   }
+  // #432 (Mohamed, 5 Dec): never a post he already made, in any form. The words and pictures of every slide of the original
+  // AND of ours are compared with every slide on tradr__app (Posted, Drafts, Trash); the idea is judged by eye (ref.ideaCheck).
+  if (!r.ideaCheck || String(r.ideaCheck).trim().length < 20) errs.push("ref.ideaCheck: run `desk.ts repeatcheck`, then write the closest posted idea and why this post is different");
+  const own = (raw as { draftId?: string }).draftId;
+  for (const [what, srcs] of [["the original", r.images ?? []], ["our slides", raw.slides.map((f) => path.resolve(dir, f))]] as const) {
+    if (!srcs.length) continue;
+    const rc = await repeatCheck([...srcs], { skipId: own });
+    if (rc.verdict === "repeat") errs.push(`repeat: ${what} matches ${rc.hits.filter((h) => h.score >= 0.5 || ((h.imageDist ?? 99) <= 2 && h.score >= 0.2)).map((h) => `${h.kind} "${h.title.slice(0, 50)}" ${h.link ?? h.id} (${Math.round(h.score * 100)}%${h.imageDist != null ? `, picture ${h.imageDist}` : ""})`).join("; ")}`);
+  }
   if (errs.length) throw new Error("Not an exact remake: " + errs.join("; "));
   const desk = await getNewsDesk();
   const end = desk.endOptions.find((o) => o.id === desk.endChoice) ?? desk.endOptions[0];
@@ -396,6 +408,14 @@ async function main() {
     case "darkskip":
       await darkSkip(args[0], args.slice(1).join(" "));
       break;
+    case "repeatcheck": {
+      if (!args.length) throw new Error("repeatcheck <inspoId|shortcode|link|slide files…>");
+      const files = args.every((a) => /\.(jpe?g|png)$/i.test(a));
+      const src = files ? { item: null, images: args.map((a) => path.resolve(a)) } : await inspoImages(args[0]);
+      const rc = await repeatCheck(src.images);
+      console.log(JSON.stringify({ post: src.item ? { handle: src.item.username, url: src.item.url, likes: src.item.likes } : null, ...rc }, null, 1));
+      break;
+    }
     case "reqdone":
       if (!args[0] || !args[1]) throw new Error("reqdone <requestId> <draftId>");
       await reqDone(args[0], args[1]);

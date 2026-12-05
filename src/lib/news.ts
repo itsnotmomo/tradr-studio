@@ -74,7 +74,9 @@ export type NewsDraft = {
     /** #432.8: the original's likes and every slide of it, so the viewer shows it next to ours, slide for slide. */
     likes?: number | null; images?: string[] | null;
     /** #432.7: the original's LAST slide is its own app ad / promo; ours puts our ending slide in its place. */
-    ownEnd?: boolean } | null;
+    ownEnd?: boolean;
+    /** #432 (5 Dec): the closest post he already made and why this one is different (written after `desk.ts repeatcheck`). */
+    ideaCheck?: string } | null;
   /** #432.5: no fixed news end slide (tradr__app carousels carry their own last slide). */
   noEnd?: boolean;
 };

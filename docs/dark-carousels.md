@@ -88,5 +88,12 @@ he chose (zcfxtrading, tradezella, tradespad; they allowed remakes). Shown in Tr
    used, No, done and skip-listed ones and lists carousels that need full slides).
 2. Rebuild each original slide in our theme in `slide-1.html …` (body fragment; base.css is injected), `npx tsx
    scripts/news/dark.ts <folder>`, compare the CONTENT with the original at full size, the look with his grid.
+2b. **Repeat check (Mohamed, 5 Dec: "some of them we had already posted")**: `desk.ts repeatcheck <inspoId|shortcode>`
+   compares the words (OCR) and pictures of every slide of the original with every slide on tradr__app: his posted grid
+   (`.news/research/tradr__app-grid/content.json`, 51 posts, 163 slides, each with its idea), Drafts and the Trash. It
+   prints the closest matches and every posted post's idea. Same idea in other words, restyled, from another account, or
+   as one slide of a bigger carousel = a repeat: skip it (`darkskip` with his post's link). Write `ref.ideaCheck`: the
+   closest posted idea and why this one is different. `carousel` refuses without it and refuses any word/picture repeat
+   (original AND our slides). OCR tool: `swiftc -O scripts/news/ocr.swift -o .news/bin/ocr` (Mac only).
 3. `desk.ts carousel <carousel.json>` with `"home": "tradr_app"`, `"ref": {handle, url, image, how: "exact", inspoId,
    likes, images, requestId?}`. It adds our ending slide and refuses anything that isn't an exact remake.
