@@ -35,12 +35,13 @@ const TASTE: Partial<Record<`${HubPageId}:${TypeId}` | TypeId, Taste>> = {
     ],
   },
   "tradr_app:posts": {
-    intro: "Exact content, OUR look (your rule, 5 Dec): 2 per news run, the most liked saved posts first, explanatory ones first (how-tos, setups, concepts, charts, diagrams), copied exactly (same information, order, slides and diagrams) but always redone in our theme to match the @tradr__app grid, then our ending slide. Never \"inspired by\". Full doc: docs/dark-carousels.md.",
+    intro: "Exact content, OUR look (your rule, 5 Dec): 2 per news run, the most liked post of the last 24 hours, explanatory ones first (how-tos, concepts, diagrams), never technical chart posts, copied exactly (same information, order, slides and diagrams) but always redone in our theme to match the @tradr__app grid, then our ending slide. Never \"inspired by\". Full doc: docs/dark-carousels.md.",
     rules: [
       "Content exact: same words, same information, same order, same number of slides, same charts and diagrams.",
       "Look always ours, like your grid: black background, white text, Tradr green (and red for loss) as accents, Inter and our mono font. A light, coloured or other-brand original is redone in our theme; charts and diagrams redrawn cleanly in our colours.",
       "No other brand's logo, watermark or app screenshot.",
-      "Explanatory first (how-tos, setups, concepts, charts, step by step); few plain-text quote posts. Every fact and number checked.",
+      "Explanatory first (how-tos, concepts, diagrams, step by step); few plain-text quote posts. Every fact and number checked.",
+      "Never technical chart posts (your call, 5 Dec): no footprint or order flow, volume profile, indicators, chart patterns or setups explained on charts, platform settings. Nothing fresh and non-technical in 24 hours: the run makes the Original only and says so in the push.",
       "Then our usual ending slide: \"Join the first social media platform for traders\", QR, phone.",
       "Never \"inspired by\" or a new concept: the run refuses it.",
       "Skipped: already posted or drafted, marked No, facts or numbers no longer true, carousels without every slide saved (listed as \"needs full slides\").",

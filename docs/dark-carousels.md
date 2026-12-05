@@ -4,8 +4,13 @@
 - Every tradr__app carousel copies a saved post that already proved itself, **exactly in content**: same words, same
   information, same order, same number of slides, same charts and diagrams. The most liked first.
 - **Explanatory first** (his words, 5 Dec: "we don't want them all text… I want more explanatory stuff"): how-tos,
-  setups, concepts, charts, diagrams, cheat sheets, step by step, mostly from TradeZella's educational posts, then
-  TradeSpad, zcfxtrading and the rest. Few plain-text quote posts.
+  concepts, diagrams, tables, cheat sheets, step by step (trading life, risk, habits, psychology). Few plain-text quote posts.
+- **NEVER technical chart posts (Mohamed, 5 Dec 2026: he binned them all):** footprint / order flow, volume profile,
+  indicators, chart patterns and setups explained on charts (S&D zones, order blocks, FVG, BOS/CHoCH, market structure,
+  Wyckoff, liquidity diagrams, timeframe entries), chart types, platform settings and the like. Not as remakes, not as
+  Originals. `scripts/news/technical.ts` leaves out the ones their words give away (caption + words on the slides) in
+  `latest.ts` and `desk.ts darkrefs`; the run looks at the slides for the rest (`darkskip`). Check:
+  `npx tsx scripts/news/technical-check.ts`.
 - **Always OUR theme, matching his @tradr__app grid**, whatever the original looks like (light, coloured, another
   brand's style): black background, white text, Tradr green accents, our fonts and spacing (see "The look" below).
   Charts and diagrams are redrawn cleanly in our colours. **No other brand's logos, watermarks, handles or app UI**
@@ -24,8 +29,8 @@
 - **Per news run (08:00, 17:00; Mohamed, 5 Dec 2026): 2 drafts to choose from.** 1 EXACT remake of a post TradeSpad,
   TradeZella or zcfxtrading published in the last 24 h (their most liked so far; read by `scripts/news/latest.ts read`:
   only those 3 accounts, a handful of pages, 1-2 min apart, separate signed-out profile, never @tradr__app's, stops at
-  any warning, max 40 pages a day, everything saved so nothing is read twice; nothing new → the most liked unused saved
-  post) + 1 ORIGINAL in this dark style (`"original": true`, badge "Original"), built like the 3 he liked (worst days,
+  any warning, max 40 pages a day, everything saved so nothing is read twice; technical chart posts never; nothing fresh and
+  non-technical → no remake, the Original only, and the push says so) + 1 ORIGINAL in this dark style (`"original": true`, badge "Original"), built like the 3 he liked (worst days,
   5 books, 400 years): viral pattern, unique angle, best graphic, every fact in `sources`. Both pass the repeat check
   (words + pictures vs his 51 posts, Drafts, Trash) and carry an idea check; never "signal" (slides are read too).
 - Caption in HIS style (see "Captions" below). Nothing is scheduled or posted.
