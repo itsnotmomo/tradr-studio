@@ -79,6 +79,9 @@ export type NewsDraft = {
     ideaCheck?: string } | null;
   /** #432.5: no fixed news end slide (tradr__app carousels carry their own last slide). */
   noEnd?: boolean;
+  /** #432 (Mohamed, 5 Dec 2026): a tradr__app carousel of our own, not a remake ("take the leap… create some of your
+   *  own"). Shown as "Original" in Tradr Media; it has no ref, its facts are in `sources`. */
+  original?: boolean;
 };
 
 /** One reel on one page other than @tradr__app. `post` is the same hand-over record the poster keeps for @tradr__app

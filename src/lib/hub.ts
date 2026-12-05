@@ -55,6 +55,10 @@ export const HUB_PAGES: HubPage[] = [
   },
 ];
 
+/** tradr markets opens on "To review" (#432, 5 Dec 2026): the news run's drafts, the old Studio layout. */
+export const REVIEW_PAGE: HubPageId = "tradr_social";
+export const REVIEW_HREF = "/tradr-markets/review";
+
 export const TYPE_LABEL: Record<TypeId, string> = {
   stories: "Stories", posts: "Posts", reels: "Reels", highlights: "Highlights",
   group: "Group posts", bot: "Bot", dms: "DMs", monday: "Monday Brief", thursday: "Thursday email",

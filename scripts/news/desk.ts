@@ -17,6 +17,7 @@
 //   notify "<title>" "<msg>" [path] push through ntfy (tap opens Tradr Media at <path>, default /news)
 //   weekly "<text>"                send the weekly "what I learned" push and stamp it (weekly-due tells if it's due)
 //   carousel <carousel.json>       #432.5: a carousel from finished slides (tradr__app dark carousels): no render, no news end slide;
+//                                  "original": true (#432, 5 Dec) = one of our own for tradr__app: no ref, sources required;
 //                                  tradr__app: exact remakes only, our ending slide added by itself (#432.7, Mohamed 4 Dec)
 //   darkrefs [n]                   #432.7: posts to remake exactly for tradr__app (his account order, most liked first),
 //                                  the skipped ones and why, carousels that need full slides
@@ -49,7 +50,7 @@ async function upload(file: string, key: string, type: string) {
   return r.url;
 }
 
-type Extras = { home?: string; source?: NewsDraft["source"]; ref?: NewsDraft["ref"]; noEnd?: boolean };
+type Extras = { home?: string; source?: NewsDraft["source"]; ref?: NewsDraft["ref"]; noEnd?: boolean; original?: boolean };
 /** #432.5: the page, clip source and reference a draft carries (checked, so a typo never files it on the wrong page). */
 function extras(raw: Extras) {
   const out: Extras = {};
@@ -68,6 +69,7 @@ function extras(raw: Extras) {
       ...(raw.ref.ownEnd ? { ownEnd: true } : {}), ...(raw.ref.ideaCheck ? { ideaCheck: String(raw.ref.ideaCheck).slice(0, 400) } : {}) };
   }
   if (raw.noEnd) out.noEnd = true;
+  if (raw.original) { if (raw.ref) throw new Error("an original has no ref (it isn't a remake)"); out.original = true; }
   return out;
 }
 
@@ -253,6 +255,22 @@ async function exactCheck(raw: { slides: string[]; caption: string; ref?: NewsDr
     if (rc.verdict === "repeat") errs.push(`repeat: ${what} matches ${rc.hits.filter((h) => h.score >= 0.5 || ((h.imageDist ?? 99) <= 2 && h.score >= 0.2)).map((h) => `${h.kind} "${h.title.slice(0, 50)}" ${h.link ?? h.id} (${Math.round(h.score * 100)}%${h.imageDist != null ? `, picture ${h.imageDist}` : ""})`).join("; ")}`);
   }
   if (errs.length) throw new Error("Not an exact remake: " + errs.join("; "));
+  return endSlide(dir);
+}
+
+/** #432 (Mohamed, 5 Dec 2026): a tradr__app carousel of our own (not a remake). Every fact on it is listed in sources
+ *  (checkable links), his caption pattern, never "signal"; our usual ending slide is added after. */
+async function originalCheck(raw: { caption: string; ref?: unknown; sources?: NewsDraft["sources"] }, dir: string) {
+  const errs: string[] = [];
+  if (raw.ref) errs.push("an original has no ref");
+  if (!raw.sources?.length || raw.sources.some((s) => !s?.url || !/^https:\/\//.test(s.url))) errs.push("sources: a checkable https link for every fact, quote and number");
+  errs.push(...tradrAppCaptionProblems(raw.caption));
+  if (errs.length) throw new Error("Original not ready: " + errs.join("; "));
+  return endSlide(dir);
+}
+
+/** Our usual tradr__app ending slide (the chosen news end slide), downloaded next to the slides. */
+async function endSlide(dir: string) {
   const desk = await getNewsDesk();
   const end = desk.endOptions.find((o) => o.id === desk.endChoice) ?? desk.endOptions[0];
   if (!end?.url) throw new Error("no news end slide chosen in Tradr Media (our ending slide)");
@@ -275,7 +293,7 @@ async function carousel(jsonPath: string) {
   if (/\bsignals?\b/i.test(raw.caption + " " + (raw.x || ""))) errs.push('never the word "signal"');
   if (errs.length) throw new Error("Carousel spec incomplete: " + errs.join("; "));
   const files = [...raw.slides];
-  if (raw.home === "tradr_app") files.push(await exactCheck(raw, dir));
+  if (raw.home === "tradr_app") files.push(await (raw.original ? originalCheck(raw, dir) : exactCheck(raw, dir)));
   const ex = extras({ ...raw, noEnd: true });
   const existing = raw.draftId ? await getNews(raw.draftId) : null;
   const id = existing?.id ?? uid();
@@ -567,7 +585,7 @@ async function main() {
     case "weekly": {
       const text = args.join(" ").trim();
       if (!text) throw new Error('weekly "<five lines>"');
-      await sendPush("Tradr News: what I learned this week", text.slice(0, 3500), "/tradr-markets/posts");
+      await sendPush("Tradr News: what I learned this week", text.slice(0, 3500), "/tradr-markets/review");
       await mutateNewsDesk((d) => { d.weeklyAt = Date.now(); });
       console.log("weekly sent");
       break;
