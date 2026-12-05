@@ -13,7 +13,7 @@ import { Icon } from "@/components/icons";
 import { romeDay } from "@/lib/reels";
 import { HUB_PAGES, STATE_LABEL, TYPE_LABEL, TYPE_ONE, typeInText, channelOf, hrefOf, pageById, typesOf, type HubPage, type ItemState, type TypeId } from "@/lib/hub";
 import { tasteFor } from "@/lib/taste";
-import { galleryOf, locate, sortG, useHub, useNow, type G, type Pitch } from "./data";
+import { galleryOf, locate, reviewList, sortG, useHub, useNow, REVIEW_HREF, REVIEW_PAGE, type G, type Pitch } from "./data";
 import { api } from "@/lib/client/api";
 import { useToast } from "@/components/toast";
 import { Viewer } from "./viewer";
@@ -68,11 +68,7 @@ function Hub({ pageId, type }: { pageId: string; type: TypeId }) {
           ))}
         </div>
       )}
-      <div className="hb-types" role="tablist" aria-label="Content type">
-        {channel.types.map((t) => (
-          <Link key={t} href={hrefOf(page, t)} role="tab" aria-selected={t === type} className="hb-type">{TYPE_LABEL[t]}</Link>
-        ))}
-      </div>
+      <TypeTabs page={page} types={channel.types} active={type} />
       {channel.facts && <p className="hb-facts">{channel.facts.join(" · ")}</p>}
 
       {error && !data && <div className="hb-empty">Couldn&apos;t load. Check the connection and pull to refresh.</div>}
@@ -109,9 +105,27 @@ function Hub({ pageId, type }: { pageId: string; type: TypeId }) {
   );
 }
 
+// ---------- The content-type tabs. tradr markets starts with "To review" (#432, 5 Dec 2026): the news run's drafts ----------
+
+export function TypeTabs({ page, types, active }: { page: HubPage; types: TypeId[]; active: TypeId | "review" }) {
+  const { data } = useHub();
+  const now = useNow(data?.now);
+  const n = useMemo(() => (data && page.id === REVIEW_PAGE ? reviewList(data, now).length : 0), [data, page.id, now]);
+  return (
+    <div className="hb-types" role="tablist" aria-label="Content type">
+      {page.id === REVIEW_PAGE && (
+        <Link href={REVIEW_HREF} role="tab" aria-selected={active === "review"} className="hb-type">To review{n > 0 && <span className="hb-type-n">{n}</span>}</Link>
+      )}
+      {types.map((t) => (
+        <Link key={t} href={hrefOf(page, t)} role="tab" aria-selected={t === active} className="hb-type">{TYPE_LABEL[t]}</Link>
+      ))}
+    </div>
+  );
+}
+
 // ---------- The page header: name, handle, bio, links ----------
 
-function PageHead({ page }: { page: HubPage }) {
+export function PageHead({ page }: { page: HubPage }) {
   return (
     <header className="hb-head" style={{ "--pc": page.color } as React.CSSProperties}>
       <div className="hb-head-row">
@@ -250,7 +264,7 @@ function Empty({ page, type, filter }: { page: HubPage; type: TypeId; filter: Fi
 
 // ---------- Pitches (#432.5): the news run's other stories, one line each. "Make this real" = made in the next run ----------
 
-function Pitches({ list }: { list: Pitch[] }) {
+export function Pitches({ list }: { list: Pitch[] }) {
   const { mutate } = useHub();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);

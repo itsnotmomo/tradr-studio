@@ -9,7 +9,7 @@ import { fetcher, api } from "@/lib/client/api";
 import { useToast } from "@/components/toast";
 import { endSlideOf, isReel, type NewsDesk, type NewsDraft } from "@/lib/news";
 import { LEGACY_PAGE, byHand, handedOver, liveAtOn, pagesOf, placementOn, placeState } from "@/lib/pages";
-import { pageById, HUB_PAGES, type HubPage, type HubPageId, type ItemState, type TypeId } from "@/lib/hub";
+import { pageById, HUB_PAGES, REVIEW_PAGE, type HubPage, type HubPageId, type ItemState, type TypeId } from "@/lib/hub";
 import type { ItemMedia, MediaItem, MediaRequest } from "@/lib/items";
 import { isNewsletter } from "@/lib/newsletter";
 import type { Ctx } from "@/components/media/reels";
@@ -195,3 +195,16 @@ export function useActs() {
   }, [mutate, toast]);
   return { actNews, actItem, actEmail, request };
 }
+
+// ---------- tradr markets → To review (#432, 5 Dec 2026): the news run's drafts, the way the old Studio showed them ----------
+
+/** tradr markets' carousels and reels still waiting for him (Draft, incl. "changes asked"): newest first, the ones
+ *  with a change note after the fresh ones. */
+export function reviewList(data: HubData, now: number): G[] {
+  const page = pageById(REVIEW_PAGE)!;
+  const list = [...galleryOf(data, page, "posts", now), ...galleryOf(data, page, "reels", now)].filter((g) => g.state === "draft");
+  const asked = (g: G) => (g.draft?.status === "changes" ? 1 : 0);
+  return list.sort((a, b) => asked(a) - asked(b) || b.createdAt - a.createdAt);
+}
+
+export { REVIEW_HREF, REVIEW_PAGE } from "@/lib/hub";
