@@ -21,7 +21,14 @@
 - How we check a remake: the CONTENT against the original (every word and number, order, slide count, every chart
   element), the LOOK against his grid. Colours and fonts are never compared to the original (5 Dec: the old "measure
   against the original pixel by pixel" check was dropped; it only applied to same-look copies).
-- 2 per news run (08:00, 17:00). Caption in HIS style (see "Captions" below). Nothing is scheduled or posted.
+- **Per news run (08:00, 17:00; Mohamed, 5 Dec 2026): 2 drafts to choose from.** 1 EXACT remake of a post TradeSpad,
+  TradeZella or zcfxtrading published in the last 24 h (their most liked so far; read by `scripts/news/latest.ts read`:
+  only those 3 accounts, a handful of pages, 1-2 min apart, separate signed-out profile, never @tradr__app's, stops at
+  any warning, max 40 pages a day, everything saved so nothing is read twice; nothing new → the most liked unused saved
+  post) + 1 ORIGINAL in this dark style (`"original": true`, badge "Original"), built like the 3 he liked (worst days,
+  5 books, 400 years): viral pattern, unique angle, best graphic, every fact in `sources`. Both pass the repeat check
+  (words + pictures vs his 51 posts, Drafts, Trash) and carry an idea check; never "signal" (slides are read too).
+- Caption in HIS style (see "Captions" below). Nothing is scheduled or posted.
 - X: tradr__app posts no longer send a copy to X (Mohamed, 4 Dec 2026). Instagram only.
 - Examples, 5 Dec: Order flow tools, Trendline break strategy, What most traders do vs what you should do (TradeZella),
   "SMC" trap (zcfxtrading), Risk:reward vs win rate (manfxtrade); restyled: How to Read Volume Profile (was TradeZella
