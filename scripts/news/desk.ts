@@ -42,7 +42,7 @@ import { INSPO_ACCOUNT_ORDER, isHubPageId } from "@/lib/hub";
 import { tradrAppCaptionProblems } from "@/lib/caption";
 import { renderEnds, renderSpec, type Spec } from "./render";
 import { inspoImages, ocr, repeatCheck } from "./repeat";
-import { TECHNICAL_RULE, technicalKind } from "./technical";
+import { DONT_MAKE, TECHNICAL_RULE, technicalKind } from "./technical";
 import { dailySlots, nextFree, slotWord } from "@/lib/daily";
 import { effPage, liveAtOn, placeState } from "@/lib/pages";
 
@@ -419,7 +419,7 @@ async function darkRefs(n: number) {
   }
   const ours = posts.map((p) => ({ title: p.title, inspoId: (p as { inspoId?: string | null }).inspoId ?? null, image: JSON.stringify(p.variants).match(/https:[^"]+\.(?:png|jpg)/)?.[0] ?? null })).filter((p) => p.image);
   console.log(JSON.stringify({ rule: "exact content, our look (Mohamed, 4-5 Dec): same words, order, slide count and diagrams as the original, always redone in our theme (black, white, Tradr green/red, Inter + mono, like the @tradr__app grid); explanatory posts first; our ending slide is added by `carousel`; " + TECHNICAL_RULE + " (left out: technical)",
-    openRequests, notExact, pool, needsFullSlides, skipped, technical: technical.slice(0, 100), oursPosted: ours }, null, 1));
+    dontMake: DONT_MAKE, openRequests, notExact, pool, needsFullSlides, skipped, technical: technical.slice(0, 100), oursPosted: ours }, null, 1));
 }
 
 async function darkSkip(code: string, reason: string) {

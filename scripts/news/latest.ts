@@ -15,7 +15,7 @@ import { createRequire } from "node:module";
 import { put } from "@vercel/blob";
 import { createInspo, listInspo, listNews, listPosts } from "@/lib/server/store";
 import { ocr } from "./repeat";
-import { technicalKind } from "./technical";
+import { DONT_MAKE, technicalKind } from "./technical";
 
 const ACCOUNTS = ["tradespad", "tradezella", "zcfxtrading"];
 const ROOT = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..");
@@ -29,11 +29,12 @@ const SKIP = path.join(NEWS, "dark-skip.json");
 /** Pages opened per day across all runs (#382: Instagram refused reads after ~520 in one day; we stay far below). */
 const DAY_CAP = 40;
 const DAY = 24 * 3600 * 1000;
-/** #432 (5 Dec): what the run does when no fresh (24 h) non-technical post passes. Mohamed hasn't decided on a fallback
- *  yet, so "original-only" (no remake). His answer "older saved post" = change this one line to "saved". */
-const NOTHING_FRESH = "original-only" as "original-only" | "saved";
+/** #432 (5 Dec): what the run does when no fresh (24 h) post passes (technical, "Don't make", repeat, facts…).
+ *  Mohamed's answer (5 Dec): "definitely fall back" → "saved": remake the most liked unused saved post, so every run
+ *  gives 2 tradr__app drafts. "original-only" = no remake (the Original only). */
+const NOTHING_FRESH = "saved" as "original-only" | "saved";
 const IF_NOTHING_FRESH = NOTHING_FRESH === "saved"
-  ? "remake the most liked unused saved post from `desk.ts darkrefs` instead (never a technical one: darkrefs leaves them out), and say so in the summary"
+  ? "remake the most liked unused saved post from `desk.ts darkrefs` instead (`pool`: take the most liked one that passes, whatever account; never a technical one: darkrefs leaves them out; never one his \"Don't make\" list describes; never a repeat: repeatcheck + ideaCheck as always), and the summary says \"tradr__app remake: older saved post (no fresh one passed in 24 h)\""
   : "make NO remake: the Original only, and the summary says \"tradr__app: original only (no fresh non-technical post in 24 h)\"";
 
 type Seen = { handle: string; kind: "post" | "reel"; day: string | null; firstSeen: string; read?: string; inspoId?: string; result?: string };
@@ -211,10 +212,10 @@ const [cmd, arg] = process.argv.slice(2);
     const r = await read(Math.max(1, Math.min(5, Number(arg) || 3)));
     const f = await fresh();
     console.log(JSON.stringify({ ...r, readsToday: await readsToday(), fresh: f.filter((x) => !x.used), freshUsed: f.filter((x) => x.used).map((x) => `${x.handle} ${x.shortcode}: ${x.used}`),
-      rule: (r.warning ? "WARNING: stop reading Instagram for today; use what is saved (fresh). " : "") + "remake the most liked of `fresh` (technical chart posts are already left out: never one for tradr__app, Mohamed 5 Dec); if it is empty or every one fails the checks: follow `ifNothingFresh`", ifNothingFresh: IF_NOTHING_FRESH }, null, 1));
+      rule: (r.warning ? "WARNING: stop reading Instagram for today; use what is saved (fresh). " : "") + "remake the most liked of `fresh` (technical chart posts are already left out: never one for tradr__app, Mohamed 5 Dec) that is not on `dontMake`; if it is empty or every one fails the checks: follow `ifNothingFresh`", dontMake: DONT_MAKE, ifNothingFresh: IF_NOTHING_FRESH }, null, 1));
     process.exit(r.warning ? 3 : 0);
   }
-  if (cmd === "fresh") { const f = await fresh(); console.log(JSON.stringify({ ifNothingFresh: IF_NOTHING_FRESH, fresh: f.filter((x) => !x.used), freshUsed: f.filter((x) => x.used).map((x) => `${x.handle} ${x.shortcode}: ${x.used}`) }, null, 1)); process.exit(0); }
+  if (cmd === "fresh") { const f = await fresh(); console.log(JSON.stringify({ ifNothingFresh: IF_NOTHING_FRESH, dontMake: DONT_MAKE, fresh: f.filter((x) => !x.used), freshUsed: f.filter((x) => x.used).map((x) => `${x.handle} ${x.shortcode}: ${x.used}`) }, null, 1)); process.exit(0); }
   if (cmd === "status") { const s = await loadState(); console.log(JSON.stringify({ readsToday: await readsToday(), cap: DAY_CAP, codes: Object.keys(s.codes).length, lastProfiles: s.profiles.slice(-3) }, null, 1)); process.exit(0); }
   console.log("latest.ts read [maxPosts] | fresh | status"); process.exit(2);
 })().catch((e) => { console.error(e instanceof Error ? e.stack : e); process.exit(1); });
