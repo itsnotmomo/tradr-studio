@@ -13,6 +13,7 @@ import { Icon } from "@/components/icons";
 import { romeDay } from "@/lib/reels";
 import { HUB_PAGES, STATE_LABEL, TYPE_LABEL, TYPE_ONE, typeInText, channelOf, hrefOf, pageById, typesOf, type HubPage, type ItemState, type TypeId } from "@/lib/hub";
 import { tasteFor } from "@/lib/taste";
+import { nextFree, slotWord } from "@/lib/daily";
 import { galleryOf, locate, reviewList, sortG, useHub, useNow, REVIEW_HREF, REVIEW_PAGE, type G, type Pitch } from "./data";
 import { api } from "@/lib/client/api";
 import { useToast } from "@/components/toast";
@@ -76,7 +77,7 @@ function Hub({ pageId, type }: { pageId: string; type: TypeId }) {
 
       {data && (
         <>
-          <Slot list={all} type={type} now={now} onOpen={open} />
+          <Slot list={all} type={type} now={now} onOpen={open} igPage={page.igPage} />
 
           <div className="hb-filters" role="tablist" aria-label="Show">
             {(["all", "draft", "scheduled", "posted"] as Filter[]).map((f) => (
@@ -145,8 +146,11 @@ export function PageHead({ page }: { page: HubPage }) {
 
 // ---------- The current slot ----------
 
-function Slot({ list, type, now, onOpen }: { list: G[]; type: TypeId; now: number; onOpen: (id: string) => void }) {
+function Slot({ list, type, now, onOpen, igPage }: { list: G[]; type: TypeId; now: number; onOpen: (id: string) => void; igPage: string | null }) {
   const today = romeDay(now);
+  // #432 (5 Dec 2026): the next default slot of the daily plan with nothing in it ("19:00 reel: nothing scheduled").
+  const kind = type === "posts" || type === "reels" ? type : null;
+  const empty = kind && igPage ? nextFree(igPage, kind, now, new Set(list.filter((g) => g.state === "scheduled" && g.at != null).map((g) => g.at!)))[0] : null;
   const upcoming = list.filter((g) => g.state === "scheduled" && g.at != null).sort((a, b) => a.at! - b.at!);
   const todays = upcoming.filter((g) => romeDay(g.at!) === today);
   const next = upcoming.find((g) => romeDay(g.at!) !== today && g.at! > now);
@@ -167,6 +171,9 @@ function Slot({ list, type, now, onOpen }: { list: G[]; type: TypeId; now: numbe
         </div>
       ) : (
         <div className="hb-slot-none">Nothing scheduled{list.length ? "" : ` · no ${TYPE_ONE[type]} yet`}</div>
+      )}
+      {empty && kind && igPage && (
+        <div className="hb-slot-empty">{empty.day === today ? "" : `${relDay(empty.day, now)} `}{empty.time} {slotWord(igPage, kind)}: nothing scheduled</div>
       )}
       {late.length > 0 && (
         <button className="hb-slot-next" onClick={() => onOpen(late[0].id)}>{late.length === 1 ? "1 is" : `${late.length} are`} past their time: {late[0].title}. Mark it posted or unschedule it.</button>

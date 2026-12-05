@@ -3,7 +3,7 @@
 // normal post flow (Instagram's scheduler) RELEASE_LEAD_MS before the slot, so until then it can be moved freely.
 import { addDays, parseYmd, utcToZoned, weekStart, ymd, zonedToUtc } from "./time";
 import type { NewsDraft } from "./news";
-import { LEGACY_PAGE, handedOver, liveAtOn, placementOn, placeState } from "./pages";
+import { LEGACY_PAGE, effPage, handedOver, liveAtOn, placementOn, placeState } from "./pages";
 
 export const TZ = "Europe/Rome";
 export type ReelLook = "dark" | "pill" | "cartoon";
@@ -78,15 +78,17 @@ export const romeAt = (day: string, time: string) => zonedToUtc(day, time, TZ);
 export function takenTimes(reels: NewsDraft[], now: number, page: string, except: Set<string> = new Set()) {
   const out = new Map<number, NewsDraft>();
   for (const d of reels) {
-    if (except.has(d.id) || d.trashedAt || placeState(d, page, now) !== "scheduled") continue;
-    const at = liveAtOn(d, page);
+    // A shared carousel (#432) takes range.fx's time too.
+    const pg = effPage(d, page);
+    if (except.has(d.id) || d.trashedAt || placeState(d, pg, now) !== "scheduled") continue;
+    const at = liveAtOn(d, pg);
     if (at) out.set(at, d);
   }
   return out;
 }
 
 /** The next `n` free default slots (2 a day, Rome) from `fromDay` on, at least PLAN_MIN_LEAD_MS ahead. */
-export function nextFreeSlots(n: number, opts: { now: number; slots: [string, string]; taken: Map<number, unknown>; fromDay?: string; days?: number }) {
+export function nextFreeSlots(n: number, opts: { now: number; slots: readonly string[]; taken: Map<number, unknown>; fromDay?: string; days?: number }) {
   const out: { day: string; time: string; at: number }[] = [];
   const start = opts.fromDay ?? romeDay(opts.now);
   const days = opts.days ?? 60;

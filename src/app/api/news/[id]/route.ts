@@ -2,7 +2,7 @@ import { body, route } from "@/lib/server/api";
 import { IG_MAX_LEAD_MS, IG_MIN_LEAD_MS, X_COPY_ON } from "@/lib/news";
 import { deleteNews, getNews, getNewsDesk, mutateNews, plannedPageMembers, plannedReelIds, UserError } from "@/lib/server/store";
 import { isLook, PLAN_MIN_LEAD_MS, romeAt, slotAt, slotTimes } from "@/lib/reels";
-import { LEGACY_PAGE, pagesOf, pageTimes } from "@/lib/pages";
+import { LEGACY_PAGE, SHARED_PAGE, cleanHandle, pagesOf, pageTimes } from "@/lib/pages";
 import { isValidHm, isValidYmd } from "@/lib/time";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -15,7 +15,7 @@ type Action = "approve" | "reject" | "changes" | "posted" | "unpost" | "reopen" 
 // Review actions. Changes are made by the next "make news posts" run, which reads changeNote.
 export const POST = route<Ctx>(async (req, { params }) => {
   const { id } = await params;
-  const b = await body<{ action: Action; note?: string; igAt?: number; field?: "caption" | "x"; value?: string; index?: number; url?: string; w?: number; h?: number; day?: string; slot?: number; time?: string; look?: string; keep?: boolean; page?: string }>(req);
+  const b = await body<{ action: Action; note?: string; igAt?: number; field?: "caption" | "x"; value?: string; index?: number; url?: string; w?: number; h?: number; day?: string; slot?: number; time?: string; look?: string; keep?: boolean; page?: string; shared?: boolean }>(req);
   const note = String(b.note || "").trim().slice(0, 2000);
   // Reels planner: where the slot is, and whether another planned reel already has it (read before the write).
   let planAt = 0;
@@ -48,6 +48,12 @@ export const POST = route<Ctx>(async (req, { params }) => {
       planSlot = b.slot;
     }
     if (planAt - Date.now() < PLAN_MIN_LEAD_MS) throw new UserError("That slot is too soon (Instagram needs about 35 minutes). Pick a later one.");
+    // #432 (5 Dec 2026): both pages picked for a carousel = one shared post (tradr__app + range.fx as collaborator):
+    // range.fx must be free at that time too.
+    if (b.shared) {
+      const clash = (await plannedPageMembers(planAt, planAt)).find((m) => m.endsWith(`@${SHARED_PAGE}`) && !m.startsWith(`${id}@`));
+      if (clash) throw new UserError("That time already has a post on range.fx. Pick another time.");
+    }
     const taken = (await plannedReelIds(planAt)).filter((x) => x !== id);
     for (const other of taken) {
       const o = await getNews(other);
@@ -140,6 +146,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
         if (onPage) {
           // Another page: its own placement. The same reel can be on several pages, each at its own time.
           if (d.status === "rejected" || d.trashedAt) throw new UserError("Restore it first.");
+          if (pageId === SHARED_PAGE && d.collab?.shared) throw new UserError("It's already a shared post with tradr__app (it goes out on range.fx too). Change its time there.");
           const pl = ((d.pages ??= {})[pageId] ??= {});
           if (pl.post && pl.post.state !== "failed") throw new UserError(`It's already with Instagram on ${pageCfg.name}. It can't be moved here.`);
           if (pl.postedAt) throw new UserError(`It's already posted on ${pageCfg.name}.`);
@@ -155,13 +162,25 @@ export const POST = route<Ctx>(async (req, { params }) => {
         // Tradr Media v3 (#432): carousels (posts) are scheduled the same way as reels.
         if (d.status === "rejected" || d.trashedAt) throw new UserError("Restore it first.");
         if (d.post) throw new UserError("It's already with Instagram. It can't be moved here.");
+        if (b.shared) {
+          // One shared post on tradr__app and range.fx (#432, 5 Dec 2026): scheduled once, on tradr__app, with range.fx
+          // invited as collaborator. A separate range.fx placement of the same carousel would post it twice: cleared.
+          if (d.kind === "reel") throw new UserError("Reels are never shared: each page gets its own reel.");
+          const rf = pagesOf(deskNow).find((x) => x.id === SHARED_PAGE);
+          if (!rf?.handle) throw new UserError("range.fx has no Instagram handle in Settings → Pages.");
+          const own = d.pages?.[SHARED_PAGE];
+          if (own?.postedAt) throw new UserError("It's already posted on range.fx.");
+          if (own?.post && own.post.state !== "failed") throw new UserError("It's already with Instagram on range.fx. It can't be shared now.");
+          if (own?.plan) { own.plan = null; own.post = null; }
+          d.collab = { handle: cleanHandle(rf.handle), day: b.day!, shared: true };
+        } else if (d.collab?.shared) d.collab = null;
         const from = d.plan ? `${d.plan.day} ${d.plan.time ?? `slot ${d.plan.slot + 1}`}` : null;
         const to = b.time ? `${b.day} ${b.time} Rome` : `${b.day} slot ${planSlot + 1}`;
         d.plan = b.time ? { day: b.day!, slot: planSlot, at: planAt, time: b.time } : { day: b.day!, slot: planSlot, at: planAt };
         d.placed = null;
         if (!X_COPY_ON && !d.xOff) d.xOff = true; // Instagram only (X copy off, 4 Dec 2026)
         if (d.status !== "approved") { d.status = "approved"; d.approvedAt = now; }
-        d.history.push({ at: now, what: from ? `Moved in the planner (${from} → ${to})` : `Planned for ${to}` });
+        d.history.push({ at: now, what: (from ? `Moved in the planner (${from} → ${to})` : `Planned for ${to}`) + (d.collab?.shared ? " · shared with range.fx" : "") });
         break;
       }
       case "unplan":
@@ -170,6 +189,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
         // keep: "Unschedule" leaves it placed in the same slot (not scheduled); otherwise back to Drafts.
         d.placed = b.keep ? { day: d.plan.day, slot: d.plan.slot } : null;
         d.plan = null;
+        if (d.collab?.shared) d.collab = null;
         if (d.status === "approved") d.status = "draft";
         d.history.push({ at: now, what: b.keep ? "Unscheduled (still placed in its slot)" : "Back to drafts (unplanned)" });
         break;
@@ -219,6 +239,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
         if (!d.plan && !d.placed) break;
         d.history.push({ at: now, what: `Unscheduled (was ${d.plan ? `${d.plan.day} ${d.plan.time ?? `slot ${d.plan.slot + 1}`}` : "placed"}); kept` });
         d.plan = null; d.placed = null; d.keptAt ??= now;
+        if (d.collab?.shared) d.collab = null;
         break;
       case "trash": {
         // v2: Delete = to the Trash, never gone. A reel on Instagram's schedule must be removed there first.
@@ -231,6 +252,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
         if (d.trashedAt) break;
         const was = d.plan ? ` (was scheduled ${d.plan.day} ${d.plan.time ?? `slot ${d.plan.slot + 1}`})` : "";
         d.plan = null; d.placed = null; d.trashedAt = now;
+        if (d.collab?.shared) d.collab = null;
         for (const pl of Object.values(d.pages ?? {})) pl.plan = null;
         d.history.push({ at: now, what: `Moved to Trash${was}` });
         break;

@@ -8,6 +8,12 @@ import { platformState } from "./news";
 import type { NewsPost } from "./news";
 
 export const LEGACY_PAGE = "tradr_app";
+/** #432 (5 Dec 2026): a carousel picked for both tradr__app and range.fx is ONE shared post: it lives on @tradr__app's
+ *  own placement with range.fx as collaborator. range.fx then shows @tradr__app's placement for it. */
+export const SHARED_PAGE = "range_fx";
+/** The page whose placement holds a draft on `page` (the shared post's range.fx side is @tradr__app's). */
+export const effPage = (d: Pick<NewsDraft, "collab">, page: string) => (page === SHARED_PAGE && d.collab?.shared ? LEGACY_PAGE : page);
+export const isShared = (d: Pick<NewsDraft, "collab">) => !!d.collab?.shared;
 export const DEFAULT_TIMES: [string, string] = ["15:00", "21:00"];
 
 /** Colours a page can take (dark enough for white text). */
