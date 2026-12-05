@@ -41,7 +41,7 @@ import { listInspo, listPosts, listRequests, mutateRequest } from "@/lib/server/
 import { INSPO_ACCOUNT_ORDER, isHubPageId } from "@/lib/hub";
 import { tradrAppCaptionProblems } from "@/lib/caption";
 import { renderEnds, renderSpec, type Spec } from "./render";
-import { inspoImages, repeatCheck } from "./repeat";
+import { inspoImages, ocr, repeatCheck } from "./repeat";
 
 const [cmd, ...args] = process.argv.slice(2);
 
@@ -260,11 +260,19 @@ async function exactCheck(raw: { slides: string[]; caption: string; ref?: NewsDr
 
 /** #432 (Mohamed, 5 Dec 2026): a tradr__app carousel of our own (not a remake). Every fact on it is listed in sources
  *  (checkable links), his caption pattern, never "signal"; our usual ending slide is added after. */
-async function originalCheck(raw: { caption: string; ref?: unknown; sources?: NewsDraft["sources"] }, dir: string) {
+async function originalCheck(raw: { caption: string; slides: string[]; ref?: unknown; sources?: NewsDraft["sources"]; ideaCheck?: string; draftId?: string }, dir: string) {
   const errs: string[] = [];
   if (raw.ref) errs.push("an original has no ref");
   if (!raw.sources?.length || raw.sources.some((s) => !s?.url || !/^https:\/\//.test(s.url))) errs.push("sources: a checkable https link for every fact, quote and number");
   errs.push(...tradrAppCaptionProblems(raw.caption));
+  // #432 (Mohamed, 5 Dec, content runs): originals pass the same repeat check as remakes (words + pictures of our slides vs
+  // his grid, Drafts, Trash) and carry an ideaCheck; never the word "signal" on a slide either.
+  if (!raw.ideaCheck || String(raw.ideaCheck).trim().length < 20) errs.push("ideaCheck: run `desk.ts repeatcheck <our slide files>`, then write the closest posted idea and why this post is different");
+  const ours = raw.slides.map((f) => path.resolve(dir, f));
+  const rc = await repeatCheck(ours, { skipId: raw.draftId });
+  if (rc.verdict === "repeat") errs.push(`repeat: our slides match ${rc.hits.filter((h) => h.score >= 0.5 || ((h.imageDist ?? 99) <= 2 && h.score >= 0.2)).map((h) => `${h.kind} "${h.title.slice(0, 50)}" ${h.link ?? h.id} (${Math.round(h.score * 100)}%)`).join("; ")}`);
+  const said = (await ocr(ours)).join(" ");
+  if (/\bsignals?\b/i.test(said)) errs.push('a slide says "signal": never that word');
   if (errs.length) throw new Error("Original not ready: " + errs.join("; "));
   return endSlide(dir);
 }
@@ -322,7 +330,7 @@ async function carousel(jsonPath: string) {
     })).id;
   } else {
     draftId = (await createNews({
-      ...fields, status: "draft", changeNote: "", history: [{ at: Date.now(), what: "Drafted (carousel)" }], version,
+      ...fields, status: "draft", changeNote: "", history: [{ at: Date.now(), what: raw.original ? `Drafted (original). Idea check: ${String((raw as { ideaCheck?: string }).ideaCheck ?? "").slice(0, 400)}` : "Drafted (carousel)" }], version,
       suggestionId: null, approvedAt: null, postedAt: null,
     } as Parameters<typeof createNews>[0])).id;
   }

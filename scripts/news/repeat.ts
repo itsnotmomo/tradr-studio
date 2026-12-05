@@ -7,7 +7,7 @@
 // result and the maker writes ref.ideaCheck (the closest posted idea and why this one is different); `carousel` refuses
 // without it. Grid record: .news/research/tradr__app-grid/content.json (words + idea of his 51 posts, never re-read).
 import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import os from "node:os";
@@ -41,6 +41,8 @@ export function terms(t: string) {
   return s;
 }
 
+/** Cache key: a URL as is; a local file with its change time, so a re-rendered slide is read again (#432, 5 Dec). */
+const ck = (s: string) => (/^https?:/.test(s) ? s : `${s}@${(() => { try { return statSync(s).mtimeMs; } catch { return 0; } })()}`);
 async function cacheFile(name: string) { await mkdir(CACHE, { recursive: true }); return path.join(CACHE, name); }
 async function loadJson<T>(f: string, d: T): Promise<T> { try { return JSON.parse(await readFile(f, "utf8")); } catch { return d; } }
 
@@ -61,15 +63,15 @@ export async function ocr(srcs: string[]) {
   if (!existsSync(OCR_BIN)) throw new Error(`no OCR tool: swiftc -O scripts/news/ocr.swift -o ${OCR_BIN}`);
   const cf = await cacheFile("ocr.json");
   const cache = await loadJson<Record<string, string>>(cf, {});
-  const todo = srcs.filter((s) => cache[s] == null);
+  const todo = srcs.filter((s) => cache[ck(s)] == null);
   for (let i = 0; i < todo.length; i += 40) {
     const part = todo.slice(i, i + 40);
     const files = await Promise.all(part.map(local));
     const res = JSON.parse(execFileSync(OCR_BIN, files, { encoding: "utf8", maxBuffer: 64 << 20 })) as Record<string, string>;
-    part.forEach((s, k) => { cache[s] = res[files[k]] ?? ""; });
+    part.forEach((s, k) => { cache[ck(s)] = res[files[k]] ?? ""; });
     await writeFile(cf, JSON.stringify(cache));
   }
-  return srcs.map((s) => cache[s] ?? "");
+  return srcs.map((s) => cache[ck(s)] ?? "");
 }
 
 /** 64-bit difference hash of the grey picture; the inverted one too (a dark remake of a light post). */
@@ -77,14 +79,14 @@ export async function hashes(srcs: string[]) {
   const cf = await cacheFile("hash.json");
   const cache = await loadJson<Record<string, string>>(cf, {});
   for (const s of srcs) {
-    if (cache[s]) continue;
+    if (cache[ck(s)]) continue;
     const px = await sharp(await local(s)).greyscale().resize(9, 8, { fit: "fill" }).raw().toBuffer();
     let bits = "";
     for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits += px[y * 9 + x] > px[y * 9 + x + 1] ? "1" : "0";
-    cache[s] = bits;
+    cache[ck(s)] = bits;
   }
   await writeFile(cf, JSON.stringify(cache));
-  return srcs.map((s) => cache[s]);
+  return srcs.map((s) => cache[ck(s)]);
 }
 const dist = (a: string, b: string) => { let d = 0; for (let i = 0; i < 64; i++) if (a[i] !== b[i]) d++; return d; };
 const inv = (a: string) => a.replace(/[01]/g, (c) => (c === "1" ? "0" : "1"));

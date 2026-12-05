@@ -44,7 +44,9 @@ async function batch(since: number, slot: string) {
     const why = (/skipped:\s*([\s\S]*)$/i.exec(s)?.[1] ?? s ?? "").trim().slice(0, 300) || "the run didn't say why.";
     return sendPush("No new drafts this run", `The ${slot} run made nothing. Why: ${why}`, "/tradr-markets/review");
   }
-  const lines = made.map((d) => `${pageName(d.home)}${d.kind === "reel" ? " reel" : ""} · ${d.title.replace(/\s+/g, " ").slice(0, 90)}`);
+  // #432 (5 Dec): tradr__app drafts say what they are: "remake @handle" or "original".
+  const what = (d: (typeof made)[number]) => d.home !== "tradr_app" ? "" : d.original ? " original" : d.ref?.handle ? ` remake @${d.ref.handle}` : "";
+  const lines = made.map((d) => `${pageName(d.home)}${d.kind === "reel" ? " reel" : ""}${what(d)} · ${d.title.replace(/\s+/g, " ").slice(0, 90)}`);
   const anyMarkets = made.some((d) => (d.home ?? "tradr_social") === "tradr_social");
   return sendPush(`${made.length} new draft${made.length === 1 ? "" : "s"} ready`, lines.join("\n"), anyMarkets ? "/tradr-markets/review" : "/tradr-app/posts");
 }
