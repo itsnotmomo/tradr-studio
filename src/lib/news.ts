@@ -9,6 +9,12 @@ export type NewsSlide = { url: string; kind: "image" | "video"; w: number; h: nu
 export type NewsSource = { label: string; url: string };
 export type NewsPhoto = { what: string; url: string; page?: string; credit: string; license?: string };
 
+/** #432 (Mohamed, 6 Dec 2026): a clip reel's cover, like a music news page's reels tab: one big, sharp photo of the
+ *  person the story is about (a company: its head), 1080x1920, the face inside the 3:4 centre Instagram's grid shows,
+ *  no headline. The run saves 2-3 photo options; `chosen` is the one in use (he can switch in Tradr Media). */
+export type CoverOption = { id: string; url: string; w: number; h: number; photo: NewsPhoto };
+export type ReelCover = { url: string; w: number; h: number; chosen: string; person: string; options: CoverOption[]; madeAt: number };
+
 export type NewsDraft = {
   id: string;
   rev: number;
@@ -80,6 +86,9 @@ export type NewsDraft = {
     ownEnd?: boolean;
     /** #432 (5 Dec): the closest post he already made and why this one is different (written after `desk.ts repeatcheck`). */
     ideaCheck?: string } | null;
+  /** #432 (6 Dec 2026): a clip reel's cover photo and its options (scripts/news/cover.ts). The poster sets it as the
+   *  reel's cover on Instagram. */
+  cover?: ReelCover | null;
   /** #432.5: no fixed news end slide (tradr__app carousels carry their own last slide). */
   noEnd?: boolean;
   /** #432 (Mohamed, 5 Dec 2026): a tradr__app carousel of our own, not a remake ("take the leap… create some of your

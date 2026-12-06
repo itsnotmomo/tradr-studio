@@ -54,6 +54,14 @@ function Hub({ pageId, type }: { pageId: string; type: TypeId }) {
     router.replace(`${hrefOf(page, type)}${q.toString() ? `?${q}` : ""}`, { scroll: false });
   };
   const viewing = openId && all.some((g) => g.id === openId) ? openId : null;
+  // #432 (Mohamed, 6 Dec 2026): tradr markets → Reels has a Covers view, the reels as Instagram's reels tab shows them.
+  const coversOk = page.id === "tradr_social" && type === "reels";
+  const covers = coversOk && params.get("view") === "covers";
+  const setView = (v: "list" | "covers") => {
+    const q = new URLSearchParams(params.toString());
+    if (v === "covers") q.set("view", "covers"); else q.delete("view");
+    router.replace(`${hrefOf(page, type)}${q.toString() ? `?${q}` : ""}`, { scroll: false });
+  };
   const channel = page.channels.find((c) => c.id === channelOf(type))!;
 
   return (
@@ -87,8 +95,16 @@ function Hub({ pageId, type }: { pageId: string; type: TypeId }) {
             ))}
           </div>
 
+          {coversOk && (
+            <div className="hb-view" role="tablist" aria-label="View">
+              <button role="tab" aria-selected={!covers} onClick={() => setView("list")}><Icon name="image" size={15} />Gallery</button>
+              <button role="tab" aria-selected={covers} onClick={() => setView("covers")}><Icon name="reels" size={15} />Covers</button>
+            </div>
+          )}
           {isNewsletter(type) && (filter === "all" || filter === "draft") && <Drafting type={type} list={all} now={now} />}
-          {shown.length ? (
+          {shown.length && covers ? (
+            <Covers list={shown} now={now} onOpen={open} />
+          ) : shown.length ? (
             <Grid list={shown} type={type} now={now} onOpen={open} />
           ) : (
             <Empty page={page} type={type} filter={filter} />
@@ -209,6 +225,30 @@ function Grid({ list, type, now, onOpen }: { list: G[]; type: TypeId; now: numbe
     <div className={`hb-grid ${shape}`}>
       {list.map((g) => <Tile key={g.key} g={g} shape={shape} now={now} onOpen={onOpen} />)}
     </div>
+  );
+}
+
+// ---------- Covers (#432, Mohamed 6 Dec 2026): the reels as his Instagram reels tab shows them, 3 wide ----------
+// What's coming first (drafts newest first, then scheduled, latest first: the order they'd land on top of the
+// profile), then what's posted, newest first. Tap a cover to open the reel; its other cover photos are in there.
+
+function Covers({ list, now, onOpen }: { list: G[]; now: number; onOpen: (id: string) => void }) {
+  const rank = { draft: 0, scheduled: 1, posted: 2 } as const;
+  const sorted = [...list].sort((a, b) => rank[a.state] - rank[b.state]
+    || (a.state === "draft" ? b.createdAt - a.createdAt : (b.at ?? b.createdAt) - (a.at ?? a.createdAt)));
+  return (
+    <>
+      <p className="hb-cov-sub">How the reels tab looks. Drafts and scheduled first, then posted. Tap a cover to open the reel.</p>
+      <div className="hb-cov">
+        {sorted.map((g) => (
+          <button key={g.key} className="hb-cov-t" onClick={() => onOpen(g.id)} aria-label={g.title}>
+            {g.cover ? <img src={g.cover} alt="" loading="lazy" /> : <span className="rg-nocover"><Icon name="image" size={22} /></span>}
+            {g.state !== "posted" && <span className="hb-cov-s" data-s={g.state}>{g.state === "draft" ? "Draft" : `${relDay(romeDay(g.at ?? now), now)} ${g.at ? timeOf(g.at) : ""}`.trim()}</span>}
+            {!g.draft?.cover && <span className="hb-cov-n">No cover yet</span>}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 

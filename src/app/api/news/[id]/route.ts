@@ -10,12 +10,14 @@ type Action = "approve" | "reject" | "changes" | "posted" | "unpost" | "reopen" 
   // Tradr Media v2 (1 Dec 2026, #377): the reels gallery.
   | "keep" | "unkeep" | "unschedule" | "trash" | "restore" | "markPosted"
   // Three pages (#380): `page` names the page for plan / unschedule / markPosted / unmarkPosted (none = @tradr__app, as before).
-  | "unmarkPosted";
+  | "unmarkPosted"
+  // #432 (6 Dec 2026): pick another of a clip reel's cover options.
+  | "cover";
 
 // Review actions. Changes are made by the next "make news posts" run, which reads changeNote.
 export const POST = route<Ctx>(async (req, { params }) => {
   const { id } = await params;
-  const b = await body<{ action: Action; note?: string; igAt?: number; field?: "caption" | "x"; value?: string; index?: number; url?: string; w?: number; h?: number; day?: string; slot?: number; time?: string; look?: string; keep?: boolean; page?: string; shared?: boolean }>(req);
+  const b = await body<{ action: Action; note?: string; igAt?: number; field?: "caption" | "x"; value?: string; index?: number; url?: string; w?: number; h?: number; day?: string; slot?: number; time?: string; look?: string; keep?: boolean; page?: string; shared?: boolean; option?: string }>(req);
   const note = String(b.note || "").trim().slice(0, 2000);
   // Reels planner: where the slot is, and whether another planned reel already has it (read before the write).
   let planAt = 0;
@@ -280,6 +282,16 @@ export const POST = route<Ctx>(async (req, { params }) => {
         const pl = d.pages?.[pageId];
         if (onPage && pl?.postedAt) { pl.postedAt = null; d.history.push({ at: now, what: `${pageCfg.name}: posted mark removed` }); }
         else if (!onPage && d.status === "posted" && !d.post) { d.status = "approved"; d.postedAt = null; d.history.push({ at: now, what: "Posted mark removed" }); }
+        break;
+      }
+      case "cover": {
+        const opt = d.cover?.options.find((o) => o.id === b.option);
+        if (!d.cover || !opt) throw new UserError("Unknown cover.");
+        const handed = [d.post, ...Object.values(d.pages ?? {}).map((x) => x.post)].some((p) => p && (p.state === "queued" || p.state === "running" || p.igScheduledAt));
+        if (handed) throw new UserError("It's already with Instagram: change the cover in Instagram.");
+        if (d.cover.chosen === opt.id) break;
+        d.cover = { ...d.cover, chosen: opt.id, url: opt.url, w: opt.w, h: opt.h };
+        d.history.push({ at: now, what: `Cover changed by hand (${opt.photo.credit})` });
         break;
       }
       case "post-cancel":

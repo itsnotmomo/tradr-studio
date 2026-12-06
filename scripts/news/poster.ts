@@ -29,6 +29,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { chromium, type BrowserContext, type Locator, type Page, type Response } from "playwright-core";
+import { coverFile, setCover } from "./igcover";
 import { noteSara } from "./office-note";
 import { getNews, getNewsDesk, listNews, mutateNews, mutateNewsDesk, plannedPageMembers, plannedReelIds, queuedNewsIds, queuedPageMembers, syncQueuedNews } from "../../src/lib/server/store";
 import { LEGACY_PAGE, cleanHandle, pageReady, pagesOf, placementOn, splitMember } from "../../src/lib/pages";
@@ -193,6 +194,12 @@ async function scheduleInstagram(page: Page, d: NewsDraft, slides: string[], igA
   for (let i = 0; i < 2; i++) {
     await page.locator('[role="dialog"]').getByText("Next", { exact: true }).locator("visible=true").first().click();
     await sleep(2000);
+    // #432 (Mohamed, 6 Dec 2026): a clip reel's own cover (the person's photo) on the Edit step, Instagram's
+    // "Cover photo → Select from computer". Never skipped silently: no cover set = the hand-over stops.
+    if (i === 0 && isReel(d) && d.cover?.url) {
+      await setCover(page, await coverFile(d.id, d.cover));
+      log(d.id, `cover set${dry ? " (dry run)" : ""}: ${d.cover.person}`);
+    }
   }
   const box = page.locator('[role="dialog"] [role="textbox"][aria-label*="caption" i]').first();
   await box.waitFor({ timeout: 20000 });
