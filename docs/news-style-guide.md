@@ -11,6 +11,17 @@
 _Written 13 Nov 2026 from @polymarket's live Instagram posts and Tradr's own brand; round 2 (same day) from Mohamed's six new references and notes. Updated by each run when new references are added._
 
 
+## How Polymarket and Kalshi say it (Mohamed, 6 Dec 2026: "said in a certain way to go viral")
+Read 6 Dec 2026 from their live Instagram (7 posts, signed-out profile, no warning; saved in `.news/research/polykalshi-6dec/`), next to §12 of the playbook. Their most liked that week: Polymarket's Jensen Huang hearing (24.1K), "Bitcoin is in freefall" (16.4K), "One in 11 Americans is now a millionaire" (5.5K); Kalshi's Drake Fortnite record (1.9K). These rules apply to every tradr markets news post:
+1. **The hook is the whole story in one sentence, as a fact.** Who + a hard verb + the number or the absurd detail: "EX NASA CONTRACTOR ADMITS TO STEALING ROVER WHEEL & TRYING TO SELL IT ON FACEBOOK", "DRAKE'S FORTNITE CONCERT BREAKS RECORD FOR BIGGEST VIRTUAL CONCERT EVER". Concrete names people know (NASA, Facebook, Drake, Bitcoin, ChatGPT), never a category ("a tech firm", "cryptography").
+2. **Two short sentences when there's a twist; the second one is the twist.** "NVIDIA BILLED $10B IN SINGAPORE IN ONE QUARTER. MOST ORDERS SHIPPED ELSEWHERE." Ours: "BITCOIN JUST GOT CUT IN HALF. ELON MUSK SAYS IT'S STILL SAFE."
+3. **Put the fear or the money in plain words, not the jargon.** "flaws in the math that protects the internet", not "weaknesses in cryptographic primitives"; "cut in half", "freefall", "wiped out", "first time since 2009", "biggest ever". The vivid word must still be exactly true (cut in half = about -50%).
+4. **Inside slides: one sentence each, one new fact each, over a big real picture.** 15-25 words, no data walls: who / what it's worth / the comparison ("valued at over $40,000, listed on Facebook Marketplace for $2,000"; "surpassed the previous record of 14.3 million"). A title is optional; often the sentence alone is stronger (`layout: "lead"`).
+5. **The comparison number makes it hurt:** then vs now, value vs price asked, new record vs old record, years vs months. Give both numbers in the same format.
+6. **Faces: the person in the story, big, plus a round inset of the second party** (the thief + the rover, the CEO + the logo, two rival CEOs side by side). Proof is a real screenshot of the post on a blurred photo, never a bare tweet on black.
+7. **Caption line 1 = the hook again with the number, no preamble** ("Bitcoin is in freefall, briefly crashing to $42,000 on Friday evening, its lowest level since early February 2024."). Then 1-3 short paragraphs of context with who said it. Their last line is their market's odds; ours is the real market price with venue and time (never invented odds, never a forecast).
+8. **3-5 slides, not more.** Hook + 2-4 one-idea slides + our end slide. They use a small green BREAKING pill on real breaking news; we add a tag only when Mohamed asks for it (his rule).
+
 ## Voice
 - Report tone, like a wire service. Short declarative sentences. No hype words ("insane", "huge", "🚨" spam), no opinions, no advice.
 - Say who said it, in the caption: "Nvidia said", "according to the Financial Times", "Reuters reported". Slides carry no attribution (fixed standard 7).
