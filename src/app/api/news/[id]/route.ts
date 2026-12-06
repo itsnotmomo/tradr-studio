@@ -1,7 +1,7 @@
 import { body, route } from "@/lib/server/api";
 import { IG_MAX_LEAD_MS, IG_MIN_LEAD_MS, X_COPY_ON } from "@/lib/news";
 import { deleteNews, getNews, getNewsDesk, mutateNews, plannedPageMembers, plannedReelIds, UserError } from "@/lib/server/store";
-import { isLook, PLAN_MIN_LEAD_MS, romeAt, slotAt, slotTimes } from "@/lib/reels";
+import { isLook, ON_INSTAGRAM_MSG, PLAN_MAX_LEAD_MS, PLAN_MIN_LEAD_MS, romeAt, slotAt, slotTimes } from "@/lib/reels";
 import { LEGACY_PAGE, SHARED_PAGE, cleanHandle, pagesOf, pageTimes } from "@/lib/pages";
 import { isValidHm, isValidYmd } from "@/lib/time";
 
@@ -35,6 +35,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
     planAt = romeAt(b.day, b.time);
     planSlot = b.time === slots[0] ? 0 : b.time === slots[1] ? 1 : b.time < slots[1] ? 0 : 1;
     if (planAt - Date.now() < PLAN_MIN_LEAD_MS) throw new UserError("That slot is too soon (Instagram needs about 35 minutes). Pick a later one.");
+    if (planAt - Date.now() > PLAN_MAX_LEAD_MS) throw new UserError("That is too far ahead: Instagram schedules at most 75 days ahead. Pick an earlier day.");
     const clash = (await plannedPageMembers(planAt, planAt)).find((m) => m.endsWith(`@${pageId}`) && !m.startsWith(`${id}@`));
     if (clash) throw new UserError(`That time already has a reel on ${pageCfg.name}. Pick another time.`);
   } else if (b.action === "plan") {
@@ -50,6 +51,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
       planSlot = b.slot;
     }
     if (planAt - Date.now() < PLAN_MIN_LEAD_MS) throw new UserError("That slot is too soon (Instagram needs about 35 minutes). Pick a later one.");
+    if (planAt - Date.now() > PLAN_MAX_LEAD_MS) throw new UserError("That is too far ahead: Instagram schedules at most 75 days ahead. Pick an earlier day.");
     // #432 (5 Dec 2026): both pages picked for a carousel = one shared post (tradr__app + range.fx as collaborator):
     // range.fx must be free at that time too.
     if (b.shared) {
@@ -150,7 +152,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
           if (d.status === "rejected" || d.trashedAt) throw new UserError("Restore it first.");
           if (pageId === SHARED_PAGE && d.collab?.shared) throw new UserError("It's already a shared post with tradr__app (it goes out on range.fx too). Change its time there.");
           const pl = ((d.pages ??= {})[pageId] ??= {});
-          if (pl.post && pl.post.state !== "failed") throw new UserError(`It's already with Instagram on ${pageCfg.name}. It can't be moved here.`);
+          if (pl.post && pl.post.state !== "failed") throw new UserError(`${pageCfg.name}: ${ON_INSTAGRAM_MSG}`);
           if (pl.postedAt) throw new UserError(`It's already posted on ${pageCfg.name}.`);
           const from = pl.plan ? `${pl.plan.day} ${pl.plan.time}` : null;
           pl.plan = { day: b.day!, slot: planSlot, at: planAt, time: b.time };
@@ -163,7 +165,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
         // Dropped into a planner slot: approved, kept on the draft until the poster releases it 2 h before the slot.
         // Tradr Media v3 (#432): carousels (posts) are scheduled the same way as reels.
         if (d.status === "rejected" || d.trashedAt) throw new UserError("Restore it first.");
-        if (d.post) throw new UserError("It's already with Instagram. It can't be moved here.");
+        if (d.post) throw new UserError(ON_INSTAGRAM_MSG);
         if (b.shared) {
           // One shared post on tradr__app and range.fx (#432, 5 Dec 2026): scheduled once, on tradr__app, with range.fx
           // invited as collaborator. A separate range.fx placement of the same carousel would post it twice: cleared.
@@ -186,7 +188,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
         break;
       }
       case "unplan":
-        if (d.post) throw new UserError("It's already with Instagram. It can't be unscheduled here.");
+        if (d.post) throw new UserError(ON_INSTAGRAM_MSG);
         if (!d.plan) break;
         // keep: "Unschedule" leaves it placed in the same slot (not scheduled); otherwise back to Drafts.
         d.placed = b.keep ? { day: d.plan.day, slot: d.plan.slot } : null;
@@ -199,13 +201,13 @@ export const POST = route<Ctx>(async (req, { params }) => {
         // Reels planner (29 Nov 2026, tap to place): put in a slot WITHOUT scheduling. Not approved, never seen by the poster.
         if (d.kind !== "reel") throw new UserError("Only reels go in the planner.");
         if (d.status === "rejected") throw new UserError("Restore it first.");
-        if (d.post) throw new UserError("It's already with Instagram. It can't be moved here.");
+        if (d.post) throw new UserError(ON_INSTAGRAM_MSG);
         if (d.plan) throw new UserError("It's scheduled. Unschedule it first.");
         d.placed = { day: b.day!, slot: b.slot as 0 | 1 };
         d.history.push({ at: now, what: `Placed on ${b.day} slot ${(b.slot as number) + 1} (not scheduled)` });
         break;
       case "unplace":
-        if (d.post) throw new UserError("It's already with Instagram.");
+        if (d.post) throw new UserError(ON_INSTAGRAM_MSG);
         if (!d.placed && !d.plan) break;
         d.placed = null; d.plan = null;
         if (d.status === "approved") d.status = "draft";
@@ -230,14 +232,14 @@ export const POST = route<Ctx>(async (req, { params }) => {
       case "unschedule":
         if (onPage) {
           const pl = d.pages?.[pageId];
-          if (pl?.post && pl.post.state !== "failed") throw new UserError(`It's already with Instagram on ${pageCfg.name}. Remove it from Instagram's scheduled content instead.`);
+          if (pl?.post && pl.post.state !== "failed") throw new UserError(`${pageCfg.name}: ${ON_INSTAGRAM_MSG}`);
           if (!pl?.plan) break;
           d.history.push({ at: now, what: `${pageCfg.name}: unscheduled (was ${pl.plan.day} ${pl.plan.time})` });
           pl.plan = null; pl.post = null; d.keptAt ??= now;
           break;
         }
         // v2: off the schedule, stays Kept (approved). The poster only ever sees `plan`, which this clears.
-        if (d.post) throw new UserError("It's already with Instagram. Remove it from Instagram's scheduled content instead.");
+        if (d.post) throw new UserError(ON_INSTAGRAM_MSG);
         if (!d.plan && !d.placed) break;
         d.history.push({ at: now, what: `Unscheduled (was ${d.plan ? `${d.plan.day} ${d.plan.time ?? `slot ${d.plan.slot + 1}`}` : "placed"}); kept` });
         d.plan = null; d.placed = null; d.keptAt ??= now;

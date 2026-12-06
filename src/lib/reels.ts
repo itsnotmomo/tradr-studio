@@ -1,6 +1,7 @@
 // Reels planner (29 Nov 2026): reels are grouped by look and planned into a week of 2 slots a day (Rome time).
 // A reel dropped into a slot is approved and keeps its slot on the draft (`plan`); the Mac's poster releases it to the
-// normal post flow (Instagram's scheduler) RELEASE_LEAD_MS before the slot, so until then it can be moved freely.
+// normal post flow (Instagram's scheduler) as soon as it is planned (Mohamed, 6 Dec 2026: "schedule reels even hours or
+// days before"), so it shows in Instagram's Scheduled content right away. After that it is changed in the Instagram app.
 import { addDays, parseYmd, utcToZoned, weekStart, ymd, zonedToUtc } from "./time";
 import type { NewsDraft } from "./news";
 import { LEGACY_PAGE, effPage, handedOver, liveAtOn, placementOn, placeState } from "./pages";
@@ -20,8 +21,13 @@ export type ReelPlan = { day: string; slot: 0 | 1; at: number; time?: string };
 
 export const DEFAULT_SLOTS: [string, string] = ["15:00", "21:00"];
 export const SLOTS_PER_DAY = 2;
-/** The poster hands a planned reel to Instagram's scheduler this long before its slot. */
-export const RELEASE_LEAD_MS = 2 * 3600e3;
+/** The furthest ahead a post or reel can be planned: Instagram's scheduler takes up to 75 days. */
+export const PLAN_MAX_LEAD_MS = 75 * 24 * 3600e3;
+/** The poster hands a planned post or reel to Instagram's scheduler this long before its slot: anything planned within
+ *  Instagram's limit, i.e. at once (#6 Dec 2026; it was 2 hours). */
+export const RELEASE_LEAD_MS = PLAN_MAX_LEAD_MS;
+/** What Tradr Media says once a post is with Instagram: the poster can't change or remove it there. */
+export const ON_INSTAGRAM_MSG = "Already on Instagram: change it in the Instagram app.";
 /** The latest a slot can be filled: Instagram needs 25 minutes; the poster needs a few more. */
 export const PLAN_MIN_LEAD_MS = 35 * 60e3;
 

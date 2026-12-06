@@ -17,7 +17,7 @@ import { useToast } from "@/components/toast";
 import { api } from "@/lib/client/api";
 import { isReel, type NewsDesk, type NewsDraft, type ReelPage } from "@/lib/news";
 import {
-  BUCKETS, BUCKET_LABEL, PLAN_MIN_LEAD_MS, RELEASE_LEAD_MS, bucketOf, creditOf, nextFreeSlots, romeAt, romeDay,
+  BUCKETS, BUCKET_LABEL, ON_INSTAGRAM_MSG, PLAN_MAX_LEAD_MS, PLAN_MIN_LEAD_MS, bucketOf, creditOf, nextFreeSlots, romeAt, romeDay,
   takenTimes, type Bucket,
 } from "@/lib/reels";
 import { LEGACY_PAGE, byHand, effPage, handedOver, liveAtOn, pageReady, pagesOf, pageTimes, placeState, placementOn } from "@/lib/pages";
@@ -91,11 +91,10 @@ function placeLine(c: Ctx, d: NewsDraft, page: ReelPage): string {
   if (st === "failed") return `Posting failed: ${p?.error ?? "unknown error"}. Schedule it again, or post it by hand.`;
   if (st === "scheduled") {
     if (p && (p.state === "queued" || p.state === "running")) return `Being handed to Instagram now · goes live ${when(p.igAt)}.`;
-    if (p) return `On Instagram's schedule · goes live ${when(p.igAt)}. To change it, use Instagram (Scheduled content).`;
+    if (p) return `On Instagram's schedule · goes live ${when(p.igAt)}. ${ON_INSTAGRAM_MSG}`;
     if (pl.plan) {
       if (byHand(pl, page)) return pl.plan.at <= c.now ? `Post it by hand now (${when(pl.plan.at)}).` : `Post by hand ${when(pl.plan.at)}. ${page.handle ? "The poster isn't set up for this page yet." : "This page has no handle yet."}`;
-      const handoff = pl.plan.at - RELEASE_LEAD_MS;
-      return `Goes live ${when(pl.plan.at)}. Handed to Instagram ${handoff > c.now ? `at ${TIME.format(handoff)}` : "within a minute"}; until then you can change it.`;
+      return `Goes live ${when(pl.plan.at)}. Handed to Instagram within a minute; after that, change it in the Instagram app.`;
     }
     return "Scheduled.";
   }
@@ -864,8 +863,9 @@ export function ScheduleSheet({ items, reels, c, act, onClose, initPage, at }: {
     const eff = effPage(one, id);
     const pl = placementOn(one, eff);
     if (placeState(one, eff, now) === "posted") return "Already posted here.";
-    if (pl.post && pl.post.state !== "failed" && placeState(one, eff, now) === "scheduled") return "Already with Instagram here.";
+    if (pl.post && pl.post.state !== "failed" && placeState(one, eff, now) === "scheduled") return ON_INSTAGRAM_MSG;
     if (ms - now < PLAN_MIN_LEAD_MS) return "Too soon (Instagram needs about 35 minutes).";
+    if (ms - now > PLAN_MAX_LEAD_MS) return "Too far ahead: Instagram schedules at most 75 days ahead.";
     const t = takenOn(id).get(ms);
     if (t) return `“${t.title}” already goes live then.`;
     return null;

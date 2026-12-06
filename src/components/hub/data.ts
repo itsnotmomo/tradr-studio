@@ -72,7 +72,7 @@ function fromNews(d: NewsDraft, page: HubPage, type: TypeId, desk: NewsDesk, now
   let note: string | null = null;
   if (st === "failed") note = `Instagram hand-over failed: ${pl.post?.error ?? "unknown error"}. Schedule it again, or post it by hand.`;
   else if (state === "scheduled" && pageCfg && byHand(pl, pageCfg)) note = "Post it by hand at that time: the Mac's poster isn't set up for this page yet.";
-  else if (state === "scheduled" && handedOver(pl)) note = pl.post?.state === "queued" || pl.post?.state === "running" ? "Being handed to Instagram now." : "On Instagram's schedule. To change it, use Instagram (Scheduled content).";
+  else if (state === "scheduled" && handedOver(pl)) note = pl.post?.state === "queued" || pl.post?.state === "running" ? "Being handed to Instagram now." : "On Instagram's schedule. Already on Instagram: change it in the Instagram app.";
   // #432 (5 Dec 2026): tradr__app and range.fx each get a different reel.
   if (isReel(d) && state === "scheduled" && CAROUSEL_PAGES.includes(page.igPage!)) {
     const other = CAROUSEL_PAGES.find((x) => x !== page.igPage)!;
