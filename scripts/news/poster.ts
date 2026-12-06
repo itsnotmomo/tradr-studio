@@ -166,6 +166,8 @@ const IG_MIN_MS = 21 * 60e3;
 /** Schedules the carousel on @tradr__app in Instagram's own scheduler. `dry` stops before the Schedule click. */
 async function scheduleInstagram(page: Page, d: NewsDraft, slides: string[], igAt: number, dry = false, target?: { id: string; handle: string }) {
   if (igAt - Date.now() < IG_MIN_MS) throw new Error("The Instagram time is now less than 20 minutes away (Instagram's minimum). Press Post again and pick a later time.");
+  // Mohamed's rule (#432): a tradr markets reel never goes out without its cover. No cover on the draft = stop here.
+  if (target?.id === "tradr_social" && isReel(d) && !d.cover?.url) throw new Error("This tradr markets reel has no cover, so it was not handed to Instagram. Pick a cover in Tradr Media, or post it by hand.");
   // @tradr__app (no target): exactly as always. Another page: the signed-in handle must be that page's, or nothing happens.
   const handle = target ? cleanHandle(target.handle) : IG_HANDLE;
   if (target) {
@@ -249,7 +251,7 @@ async function scheduleInstagram(page: Page, d: NewsDraft, slides: string[], igA
   const dateField = page.locator('[role="dialog"] [role="button"]').filter({ hasText: /^\w{3}, (\d{1,2} \w{3}|\w{3} \d{1,2}),? \d{4}$/ }).first();
   await dateField.click();
   const cal = page.locator('[role="dialog"]').filter({ has: page.locator('[role="gridcell"]') }).last();
-  for (let i = 0; i < 2; i++) { // up to 29 days ahead
+  for (let i = 0; i < 4; i++) { // up to 75 days ahead (Instagram's limit)
     if ((await cal.innerText()).includes(`${when.month} ${when.year}`)) break;
     await cal.getByRole("button", { name: /next month/i }).click();
     await sleep(500);
