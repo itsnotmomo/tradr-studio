@@ -798,3 +798,22 @@ dialog.sheet::backdrop { background: rgba(20, 20, 18, .35); }
 
 /* #432 (5 Dec 2026): our own tradr__app carousels, marked so he sees which are ours (not remakes) */
 .hb-orig { position: absolute; top: 8px; right: 40px; font-size: 11px; font-weight: 750; line-height: 1; padding: 5px 8px; border-radius: 999px; background: #2BB592; color: #000; }
+
+/* #432 (Mohamed, 6 Dec 2026): tradr markets → Reels → Covers, the reels as Instagram's reels tab shows them. */
+.hb-view { display: inline-flex; gap: 2px; padding: 3px; margin: 0 0 12px; border-radius: 999px; background: var(--line, #e7e5e4); }
+.hb-view button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13.5px; font-weight: 600; color: inherit; opacity: .65; }
+.hb-view button[aria-selected="true"] { background: #fff; opacity: 1; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.hb-cov-sub { font-size: 12.5px; opacity: .65; margin: 0 0 8px; }
+.hb-cov { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; margin: 0 -12px; background: #000; }
+@media (min-width: 768px) { .hb-cov { margin: 0; max-width: 620px; border-radius: 10px; overflow: hidden; } }
+.hb-cov-t { position: relative; display: block; aspect-ratio: 9 / 16; overflow: hidden; background: #1b1b1a; color: #fff; }
+.hb-cov-t img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hb-cov-s { position: absolute; top: 6px; left: 6px; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: rgba(0,0,0,.55); backdrop-filter: blur(6px); }
+.hb-cov-s[data-s="scheduled"] { background: rgba(37,99,235,.8); }
+.hb-cov-n { position: absolute; inset: auto 0 0 0; padding: 18px 6px 6px; font-size: 10.5px; text-align: center; background: linear-gradient(transparent, rgba(0,0,0,.7)); }
+.hbv-cov { display: flex; gap: 8px; overflow-x: auto; padding-top: 4px; }
+.hbv-cov button { position: relative; flex: 0 0 auto; width: 84px; aspect-ratio: 9 / 16; border-radius: 8px; overflow: hidden; outline: 2px solid transparent; outline-offset: 2px; }
+.hbv-cov button[aria-pressed="true"] { outline-color: #22c55e; }
+.hbv-cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hbv-cov-c { font-size: 11.5px; opacity: .65; margin-top: 6px; line-height: 1.35; }
+.hbv-cov-c a { color: inherit; text-decoration: underline; }

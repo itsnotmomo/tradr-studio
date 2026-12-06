@@ -86,7 +86,8 @@ function fromNews(d: NewsDraft, page: HubPage, type: TypeId, desk: NewsDesk, now
   const markedByHand = ig === LEGACY_PAGE ? d.status === "posted" && !d.post : !!pl.postedAt;
   return {
     key: `n:${d.id}`, kind: "news", id: d.id, page: page.id, type, title: d.title, text: d.caption, media,
-    cover: s0?.poster ?? (s0?.kind === "image" ? s0.url : null), state, at, note,
+    // #432 (6 Dec 2026): a clip reel's own cover (the person's photo) when it has one, else the video's frame.
+    cover: d.cover?.url ?? s0?.poster ?? (s0?.kind === "image" ? s0.url : null), state, at, note,
     handed: state === "scheduled" && handedOver(pl), markedByHand, createdAt: d.createdAt, draft: d,
   };
 }

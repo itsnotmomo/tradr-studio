@@ -150,6 +150,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
             {g.preview && <p className="rv-caption mt-2" style={{ color: "#a3a3a3" }}>{g.preview}</p>}
           </div>
         )}
+        {news?.cover && <CoverPick d={news} locked={g.handed || g.state === "posted"} />}
         <div className="rv-facts">
           <div><span>Page</span>{page.name}</div>
           <div><span>Type</span>{TYPE_ONE[g.type]}{g.media.length > 1 ? ` · ${g.media.length} ${g.type === "posts" ? "slides" : "frames"}` : ""}</div>
@@ -368,3 +369,31 @@ async function copy(text: string, toast: Toast) {
   catch { toast("Couldn't copy. Select the text instead.", { tone: "error" }); }
 }
 
+// ---------- A clip reel's cover (#432, Mohamed 6 Dec 2026): the photo in use and the other options the run saved ----------
+
+function CoverPick({ d, locked }: { d: NewsDraft; locked: boolean }) {
+  const { actNews } = useActs();
+  const toast = useToast();
+  const [busy, setBusy] = useState<string | null>(null);
+  const cov = d.cover!;
+  const cur = cov.options.find((o) => o.id === cov.chosen) ?? cov.options[0];
+  const pick = async (id: string) => {
+    if (locked || id === cov.chosen || busy) return;
+    setBusy(id);
+    try { if (await actNews(d, "cover", { option: id })) toast("Cover changed.", { ms: 1500 }); } finally { setBusy(null); }
+  };
+  return (
+    <div className="rv-sec">
+      <div className="rv-sechead"><span>Cover · {cov.person}</span>{cov.options.length > 1 && !locked && <span className="faint text-[12px]">Tap one to use it</span>}</div>
+      <div className="hbv-cov">
+        {cov.options.map((o) => (
+          <button key={o.id} aria-pressed={o.id === cov.chosen} disabled={locked && o.id !== cov.chosen} onClick={() => pick(o.id)} aria-label={`Cover option: ${o.photo.credit}`}>
+            <img src={o.url} alt="" loading="lazy" />
+            {busy === o.id && <span className="absolute inset-0 grid place-items-center bg-black/40"><Spinner /></span>}
+          </button>
+        ))}
+      </div>
+      {cur && <p className="hbv-cov-c">Photo: {cur.photo.credit}{cur.photo.license ? ` · ${cur.photo.license}` : ""} · <a href={cur.photo.page || cur.photo.url} target="_blank" rel="noreferrer" className="rg-link">source</a>{locked ? " · already with Instagram, can't change here" : ""}</p>}
+    </div>
+  );
+}
