@@ -36,6 +36,7 @@ function Settings_() {
       <PageHeader title="Settings" />
       <div className="px-4 md:px-6 flex flex-col gap-6">
         <div className="flex flex-wrap gap-2 lg:hidden">
+          <Link href="/book" className="btn"><Icon name="book" size={16} /> Book</Link>
           <Link href="/trash" className="btn"><Icon name="trash" size={16} /> Trash</Link>
           <button className="btn" onClick={async () => { await api("/api/auth/logout", { method: "POST" }).catch(() => {}); location.href = "/login"; }}><Icon name="signout" size={16} /> Sign out</button>
         </div>

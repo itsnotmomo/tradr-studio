@@ -1,0 +1,56 @@
+/* #556: the Range book reader. Tradr Media's look, Newsreader at a large reading size, made for a 390 px phone. */
+.bk { max-width: 680px; margin: 0 auto; padding: 18px 20px 120px; font-family: var(--font-serif), ui-serif, Georgia, serif; color: var(--ink); }
+.bk-kicker { font-family: var(--font-inter), system-ui, sans-serif; font-size: 12px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.bk-cover { padding: 22px 0 18px; }
+.bk-title { font-size: 38px; line-height: 1.08; font-weight: 500; margin-top: 8px; letter-spacing: -0.01em; }
+.bk-sub { font-size: 21px; color: var(--muted); margin-top: 6px; font-style: italic; }
+.bk-cont { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 10px; padding: 14px 16px; margin: 6px 0 16px; border-radius: var(--radius); background: var(--ink); color: #fff; }
+.bk-cont .bk-kicker { color: rgba(255,255,255,0.7); grid-column: 1; }
+.bk-cont-t { grid-column: 1; font-size: 20px; }
+.bk-cont svg { grid-column: 2; grid-row: 1 / span 2; }
+.bk-toc { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.bk-toc a { display: flex; flex-direction: column; gap: 2px; padding: 13px 2px; border-bottom: 1px solid var(--line); }
+.bk-toc a:active { background: var(--hover); }
+.bk-toc-l { font-family: var(--font-inter), system-ui, sans-serif; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.bk-toc-t { font-size: 21px; line-height: 1.25; }
+.bk-pdf { margin-top: 22px; font-family: var(--font-inter), system-ui, sans-serif; }
+
+.bk-read { padding-top: 8px; }
+.bk-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; margin: 0 -20px; padding: 10px 14px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-family: var(--font-inter), system-ui, sans-serif; font-size: 14px; }
+.bk-back { display: inline-flex; align-items: center; gap: 2px; font-weight: 600; color: var(--ink-2); }
+.bk-count { color: var(--muted); font-size: 13px; }
+.bk-chead { padding: 18px 0 8px; }
+.bk-ctitle { font-size: 34px; line-height: 1.1; font-weight: 500; margin-top: 6px; letter-spacing: -0.01em; }
+.bk-page { padding-top: 6px; }
+.bk-h { font-size: 26px; line-height: 1.2; font-weight: 500; margin: 30px 0 10px; }
+.bk-p, .bk-ul { font-size: 20px; line-height: 1.55; margin: 0 0 14px; }
+.bk-p b, .bk-ul b, .bk-q b { font-weight: 650; }
+.bk-ul { padding-left: 1.15em; list-style: disc; }
+.bk-ul li { margin-bottom: 6px; }
+.bk-q { font-size: 20px; line-height: 1.5; margin: 16px 0 10px; font-weight: 500; }
+.bk-src { font-family: var(--font-inter), system-ui, sans-serif; font-size: 13px; color: var(--muted); margin: -4px 0 14px; }
+.bk mark { background: #fff1a8; color: inherit; padding: 0 2px; border-radius: 3px; }
+.bk-link { text-decoration: underline; text-underline-offset: 3px; }
+.bk-fig { display: block; width: calc(100% + 24px); margin: 14px -12px 18px; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 12px; cursor: zoom-in; }
+.bk-fig svg, .bk-zoom-in svg { display: block; width: 100%; height: auto; }
+.bk-hw { margin-top: 26px; padding: 4px 16px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.bk-hw .bk-fig { width: calc(100% + 8px); margin: 12px -4px 16px; }
+.bk-hwhead { font-family: var(--font-inter), system-ui, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 12px; }
+.bk-ans { margin: 8px 0 16px; }
+.bk-ans summary { list-style: none; cursor: pointer; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 40px; padding: 8px 16px; border-radius: 999px; background: var(--ink); color: #fff; font-family: var(--font-inter), system-ui, sans-serif; font-size: 14.5px; font-weight: 600; }
+.bk-ans summary::-webkit-details-marker { display: none; }
+.bk-ans-l { font-weight: 450; opacity: 0.75; }
+.bk-ans .bk-ans-hide, .bk-ans[open] .bk-ans-show { display: none; }
+.bk-ans[open] .bk-ans-hide { display: inline; }
+.bk-ans-body { margin-top: 12px; padding-left: 12px; border-left: 3px solid var(--line-2); }
+.bk-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 40px; font-family: var(--font-inter), system-ui, sans-serif; }
+.bk-navb { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); min-width: 0; }
+.bk-navn { text-align: right; align-items: flex-end; }
+.bk-navk { display: inline-flex; align-items: center; gap: 2px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.bk-navl { font-size: 14.5px; font-weight: 600; }
+.bk-zoom { position: fixed; inset: 0; z-index: 60; background: #111; display: flex; flex-direction: column; justify-content: center; padding: 56px 0 24px; overflow: auto; }
+.bk-zoom-in { background: #fff; width: max(100vw, 760px); flex: none; padding: 8px; overflow: visible; }
+@media (orientation: landscape) { .bk-zoom-in { width: 100vw; max-width: 1200px; margin: 0 auto; } }
+.bk-zoom-x { position: fixed; top: 10px; right: 12px; width: 40px; height: 40px; border-radius: 999px; background: rgba(255,255,255,0.15); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.bk-zoom-hint { color: rgba(255,255,255,0.7); font-family: var(--font-inter), system-ui, sans-serif; font-size: 13px; text-align: center; padding: 14px 20px 0; position: sticky; left: 0; width: 100vw; }
+@media (max-width: 1023px) { .bk { padding-bottom: 140px; } }
