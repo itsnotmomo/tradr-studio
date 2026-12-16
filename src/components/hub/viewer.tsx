@@ -3,6 +3,7 @@
 // The full-screen viewer (#432): big previews (carousels you swipe, videos that play, emails as they arrive, Telegram
 // as Telegram shows it), the text, its time and page, and only these actions: schedule / change time / unschedule,
 // mark posted / not posted, download, copy, trash. No editing.
+import { usePlayback } from "@/lib/client/playback";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Spinner } from "@/components/ui";
 import { Icon, type IconName } from "@/components/icons";
@@ -278,22 +279,24 @@ function Track({ media }: { media: ItemMedia[] }) {
 /** A video that plays (with sound when the browser allows, else muted) while it is the slide on screen. */
 function Vid({ src, poster, active }: { src: string; poster?: string | null; active: boolean }) {
   const v = useRef<HTMLVideoElement>(null);
+  const play = usePlayback(src);
   useEffect(() => {
     const el = v.current;
     if (!el) return;
     if (!active) { el.pause(); return; }
     el.play().catch(() => { el.muted = true; el.play().catch(() => {}); });
   }, [active]);
-  return <video ref={v} src={src} poster={poster ?? undefined} controls playsInline loop preload="metadata" />;
+  return <video ref={v} {...play} poster={poster ?? undefined} controls playsInline loop preload="metadata" />;
 }
 
 /** Telegram, the way Telegram shows a channel post: media on top, the text under it, the time in the corner. */
 function TgBubble({ g }: { g: G }) {
   const m = g.media[0];
+  const play = usePlayback(m?.kind === "video" ? m.url : null);
   return (
     <div className="hbv-tg">
       <div className="hbv-tg-b">
-        {m && (m.kind === "video" ? <video src={m.url} poster={m.poster ?? undefined} controls playsInline /> : <img src={m.url} alt="" />)}
+        {m && (m.kind === "video" ? <video {...play} poster={m.poster ?? undefined} controls playsInline /> : <img src={m.url} alt="" />)}
         {g.text && <p>{g.text}</p>}
         <span className="hbv-tg-t">{g.at ? new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit" }).format(g.at) : ""}</span>
       </div>
@@ -352,8 +355,9 @@ async function download(g: G, toast: Toast) {
       return new File([blob], `${safe(g.title)}${g.media.length > 1 ? `-${String(k + 1).padStart(2, "0")}` : ""}.${ext}`, { type: blob.type });
     }));
     if (isTouch() && typeof navigator.canShare === "function" && navigator.canShare({ files })) {
-      await navigator.share({ files }).catch(() => {});
-      return;
+      // After a long download the phone may refuse the share sheet (the tap is too old): then save the file instead of doing nothing.
+      try { await navigator.share({ files }); return; }
+      catch (e) { if ((e as Error).name === "AbortError") return; }
     }
     for (const f of files) {
       const u = URL.createObjectURL(f);

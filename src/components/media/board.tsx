@@ -5,6 +5,7 @@
 // and one obvious action. Hand edits (caption, X text, a swapped slide) are kept as before/after so the
 // news-scout run learns from them (taste file).
 
+import { usePlayback } from "@/lib/client/playback";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -718,6 +719,7 @@ function Lightbox({ slides, start, reel = false, onClose }: { slides: NewsSlide[
     return () => window.removeEventListener("keydown", k);
   }, [slides.length]);
   const s = slides[i];
+  const play = usePlayback(s.kind === "video" ? s.url : null);
   return (
     <dialog ref={ref} className="news-lightbox" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}
       onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
@@ -729,7 +731,7 @@ function Lightbox({ slides, start, reel = false, onClose }: { slides: NewsSlide[
       }}>
       <div className={`news-lb-frame${reel ? " reel" : ""}`}>
         {s.kind === "video"
-          ? <video key={s.url} src={s.url} poster={s.poster || undefined} controls autoPlay playsInline />
+          ? <video key={s.url} {...play} poster={s.poster || undefined} controls autoPlay playsInline />
           : <img key={s.url} src={s.url} alt="" />}
       </div>
       <div className="news-lb-bar">
