@@ -1,11 +1,12 @@
 import { route } from "@/lib/server/api";
-import { getNewsDesk, listItems, listNews, listRequests, listSuggestions } from "@/lib/server/store";
+import { PREVIEWS_KV, type Previews } from "@/lib/previews";
+import { getKv, getNewsDesk, listItems, listNews, listRequests, listSuggestions } from "@/lib/server/store";
 import type { NewsDraft } from "@/lib/news";
 
 // Tradr Media v3 (#432): everything the galleries show, in one read. Drafts are slimmed (no history, edits, sources),
 // so the phone gets a small answer.
 export const GET = route(async () => {
-  const [drafts, items, requests, desk, sugs] = await Promise.all([listNews(), listItems(), listRequests(), getNewsDesk(), listSuggestions()]);
+  const [drafts, items, requests, desk, sugs, small] = await Promise.all([listNews(), listItems(), listRequests(), getNewsDesk(), listSuggestions(), getKv<Previews>(PREVIEWS_KV, () => ({ map: {} }))]);
   const slim = drafts.map((d) => {
     const { history: _h, edits: _e, photos: _p, confirmed: _c, reported: _r, ...rest } = d as NewsDraft & { spec?: unknown };
     void _h; void _e; void _p; void _c; void _r;
@@ -18,5 +19,5 @@ export const GET = route(async () => {
   const pitches = sugs.filter((s) => (s.status === "pitch" || s.status === "queued") && s.createdAt > since)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, 40)
     .map(({ id, text, url, status, note, createdAt, pitch }) => ({ id, text, url, status, why: note, createdAt, chosen: pitch === "chosen" }));
-  return { drafts: slim, items, requests, desk, pitches, now: Date.now() };
+  return { drafts: slim, items, requests, desk, pitches, previews: small.map, now: Date.now() };
 });

@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import useSWR from "swr";
 import { fetcher, api } from "@/lib/client/api";
+import { setPreviews } from "@/lib/client/playback";
 import { useToast } from "@/components/toast";
 import { endSlideOf, isReel, type NewsDesk, type NewsDraft } from "@/lib/news";
 import { LEGACY_PAGE, byHand, effPage, handedOver, liveAtOn, pagesOf, placementOn, placeState } from "@/lib/pages";
@@ -16,10 +17,10 @@ import { isNewsletter } from "@/lib/newsletter";
 import type { Ctx } from "@/components/media/reels";
 
 export type Pitch = { id: string; text: string; url: string | null; status: "pitch" | "queued"; why: string; createdAt: number; chosen: boolean };
-export type HubData = { drafts: NewsDraft[]; items: MediaItem[]; requests: MediaRequest[]; desk: NewsDesk & { rev: number }; pitches?: Pitch[]; now: number };
+export type HubData = { drafts: NewsDraft[]; items: MediaItem[]; requests: MediaRequest[]; desk: NewsDesk & { rev: number }; pitches?: Pitch[]; previews?: Record<string, string>; now: number };
 
 export function useHub() {
-  return useSWR<HubData>("/api/hub", fetcher, {
+  return useSWR<HubData>("/api/hub", async (path: string) => { const d = await fetcher<HubData>(path); setPreviews(d.previews); return d; }, {
     // As before (Upstash bandwidth): every 2 minutes while open, every 5 s while the Mac's poster is working on something.
     refreshInterval: (d?: HubData) => (d?.drafts.some((x) => x.post && (x.post.state === "queued" || x.post.state === "running")) ? 5_000 : 120_000),
     refreshWhenHidden: false,
