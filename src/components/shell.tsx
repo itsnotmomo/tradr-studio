@@ -64,6 +64,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="flex flex-col gap-0.5 mt-1">{NAV.map(item)}</div>
           <div className="flex-1" />
           <div className="flex flex-col gap-0.5">
+            {item({ href: "/book", label: "Book", icon: "book" })}
             {item({ href: "/trash", label: "Trash", icon: "trash" })}
             {item({ href: "/settings", label: "Settings", icon: "settings" })}
             <button onClick={signOut} className="flex items-center gap-3 h-9 px-2.5 rounded-lg text-[14px] text-left text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]">
