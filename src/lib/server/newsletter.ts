@@ -10,8 +10,9 @@ import "server-only";
 //                again → Draft.
 // The job (tick, every minute around the send times) only reads: a scheduled email that Resend has sent → Posted;
 // a draft whose send time passed → stays a Draft, his phone gets ONE push "<name> not approved: nothing sent".
-// Nothing here ever sends without his Approve. A draft not approved by its send time stays a Draft and is never
-// scheduled or sent late: that week is skipped (Mohamed, 4 Dec 2026).
+// Nothing here ever sends without his Approve. A draft not approved by its send time stays a Draft and is not sent by
+// itself. #571 (Mohamed, 17 Dec 2026, replacing his 4 Dec "skip the week"): he may still approve it late, from its HQ
+// chat, with the new send time he picks there (approve with sendAt). Without a new time, a late Approve is refused.
 //
 // "All contacts" (what he picks by hand in Resend) can't be chosen through Resend's API (it needs a segment id), so the
 // real audience is the segment ALL_SEGMENT, a copy of All contacts that this file keeps full: every contact is added
@@ -97,13 +98,34 @@ async function checked(id: string) {
   return { it, b, type: it.type as NewsletterType };
 }
 
-/** His Approve: the exact email in Resend is scheduled for its send time, to the real audience (test: test audience). */
-export async function approve(id: string, now = Date.now()): Promise<MediaItem> {
-  const { it, b, type } = await checked(id);
-  if (it.state !== "draft") throw new UserError(it.state === "scheduled" ? "Already approved and scheduled." : "Already sent.");
-  if (it.missedAt || it.sendAt! <= now + 2 * 60e3) {
-    throw new UserError(`Too late for this week: it stays a draft. Its send time (${rome(it.sendAt!)} Rome) has passed and nothing was sent.`);
+/** The earliest and latest a send time he picks may be (#571): a few minutes out, at most a week. */
+export const MIN_LEAD_MS = 5 * 60e3;
+export const MAX_AHEAD_MS = 7 * 24 * 3600e3;
+
+/** A send time he picked (#571), checked: a number of ms, a few minutes to a week from now. */
+export function pickedSendAt(raw: unknown, now = Date.now()): number | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const at = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(at)) throw new UserError("That send time isn't a time.");
+  if (at < now + MIN_LEAD_MS) throw new UserError("Pick a send time at least 5 minutes from now.");
+  if (at > now + MAX_AHEAD_MS) throw new UserError("Pick a send time within the next 7 days.");
+  return Math.round(at / 60e3) * 60e3;
+}
+
+/**
+ * His Approve: the exact email in Resend is scheduled for its send time, to the real audience (test: test audience).
+ * #571: `sendAt` = the new time he picked (late, or simply another time): the item's send time moves to it first.
+ */
+export async function approve(id: string, now = Date.now(), sendAt: number | null = null): Promise<MediaItem> {
+  const { it: found, b, type } = await checked(id);
+  if (found.state !== "draft") throw new UserError(found.state === "scheduled" ? "Already approved and scheduled." : "Already sent.");
+  if (sendAt === null && (found.missedAt || found.sendAt! <= now + 2 * 60e3)) {
+    throw new UserError(`Its send time (${rome(found.sendAt!)} Rome) has passed and nothing was sent. To send it late, approve it from its chat in Tradr HQ and pick the new time.`);
   }
+  const it = sendAt === null ? found : await mutateItem(id, (d) => {
+    (d.history ??= []).push({ at: Date.now(), what: `Send time moved from ${rome(d.sendAt!)} to ${rome(sendAt)} Rome` });
+    d.sendAt = sendAt; d.missedAt = null;
+  });
   if (b.status !== "draft") throw new UserError(`In Resend it is "${b.status}", not a draft. Nothing was changed.`);
   if (!it.test && !isProd()) throw new UserError("Approve real emails on tradr-studio.vercel.app, not on a preview.");
   let segName = TEST_SEGMENT;
@@ -168,7 +190,7 @@ export async function newsletterJob(now = Date.now()): Promise<string[]> {
       await mutateItem(it.id, (d) => { if (!d.missedAt && d.state === "draft") { d.missedAt = Date.now(); claimed = true; (d.history ??= []).push({ at: Date.now(), what: "Send time passed without Approve: nothing sent, stays a Draft" }); } });
       if (!claimed) continue;
       try {
-        await sendNtfy(missedTitle(type, it.test), `${it.title}: it stays a Draft in Tradr Media. Nothing was sent.`, `/newsletter/${type}?id=${it.id}`);
+        await sendNtfy(missedTitle(type, it.test), `${it.title}: nothing was sent. It stays a Draft: you can still approve it late from its chat in Tradr HQ.`, `/newsletter/${type}?id=${it.id}`);
         out.push(`missed ${it.id} (pushed)`);
       } catch (e) {
         await mutateItem(it.id, (d) => { (d.history ??= []).push({ at: Date.now(), what: `The "not approved" push failed: ${(e as Error).message}` }); });
@@ -185,10 +207,19 @@ export async function newsletterJob(now = Date.now()): Promise<string[]> {
   return out;
 }
 
-/** Cheap gate for the every-minute tick: only Mondays and Thursdays 09:25–13:00 Rome. */
+/**
+ * Cheap gate for the every-minute tick: Mondays and Thursdays 09:25–13:00 Rome, and (#571: a late Approve can send at
+ * any time he picks) every 5 minutes on any day, so a late send is marked Posted and its audience topped up.
+ */
 export function newsletterWindow(now: number) {
   const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
   const wd = p.find((x) => x.type === "weekday")?.value, h = Number(p.find((x) => x.type === "hour")?.value), m = Number(p.find((x) => x.type === "minute")?.value);
   const mins = h * 60 + m;
-  return (wd === "Mon" || wd === "Thu") && mins >= 9 * 60 + 25 && mins < 13 * 60;
+  return ((wd === "Mon" || wd === "Thu") && mins >= 9 * 60 + 25 && mins < 13 * 60) || m % 5 === 0;
+}
+
+/** #571: the newsletter whose Resend broadcast is this one (HQ knows the broadcast id from the routine's log). */
+export async function itemByBroadcast(broadcastId: string): Promise<MediaItem | null> {
+  const all = (await listItems()).filter((it) => isNewsletter(it.type) && it.broadcastId === broadcastId && !it.trashedAt);
+  return all.sort((a, z) => (z.createdAt ?? 0) - (a.createdAt ?? 0))[0] ?? null;
 }

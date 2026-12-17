@@ -1,14 +1,25 @@
 import "server-only";
 import { NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
 import { requireSession } from "./auth";
 import { ConflictError, NotFoundError, UserError } from "./store";
 
 type Handler<C> = (req: Request, ctx: C) => Promise<Response | unknown>;
 
-/** Auth check + consistent JSON errors for every private API route. */
-export function route<C = unknown>(fn: Handler<C>) {
+/**
+ * #571: Tradr HQ's runner on the Mac presses the newsletter buttons for him (Approve / Unschedule from the newsletter's
+ * chat in HQ). It signs with its own key, HQ_NEWSLETTER_KEY (32+ characters), in "x-hq-key". Only routes that opt in.
+ */
+export function hqSigned(req: Request): boolean {
+  const want = process.env.HQ_NEWSLETTER_KEY || "";
+  const got = req.headers.get("x-hq-key") || "";
+  return want.length >= 32 && got.length === want.length && timingSafeEqual(Buffer.from(got), Buffer.from(want));
+}
+
+/** Auth check + consistent JSON errors for every private API route. `hq`: HQ's signed calls are let in too (#571). */
+export function route<C = unknown>(fn: Handler<C>, opts: { hq?: boolean } = {}) {
   return async (req: Request, ctx: C) => {
-    if (!(await requireSession())) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+    if (!(opts.hq && hqSigned(req)) && !(await requireSession())) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
     try {
       const out = await fn(req, ctx);
       return out instanceof Response ? out : NextResponse.json(out ?? { ok: true });

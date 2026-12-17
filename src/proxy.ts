@@ -8,6 +8,8 @@ const PUBLIC = [/^\/login$/, /^\/api\/auth\/login$/, /^\/api\/cron\//];
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (PUBLIC.some((r) => r.test(pathname))) return NextResponse.next();
+  // #571: Tradr HQ presses the newsletter buttons for him with its own key; the route itself checks the key (api.ts hqSigned).
+  if (/^\/api\/newsletter\/[^/]+$/.test(pathname) && req.method === "POST" && req.headers.get("x-hq-key")) return NextResponse.next();
   const session = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   if (session) return NextResponse.next();
   if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
