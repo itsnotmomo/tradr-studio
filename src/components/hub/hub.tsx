@@ -19,6 +19,7 @@ import { api } from "@/lib/client/api";
 import { useToast } from "@/components/toast";
 import { Viewer } from "./viewer";
 import { Inspiration } from "./inspiration";
+import { XPost, XProfile, xLook, type XLook } from "./xpost";
 import { dayLabel, dayTime, relDay, timeOf } from "./fmt";
 import { NEWSLETTER, draftAtFor, isNewsletter, nextSendAt, sendDay, type NewsletterType } from "@/lib/newsletter";
 
@@ -72,7 +73,7 @@ function Hub({ pageId, type }: { pageId: string; type: TypeId }) {
         <div className="hb-chan" role="tablist" aria-label="Channel">
           {page.channels.map((c) => (
             <Link key={c.id} href={hrefOf(page, c.types[0])} role="tab" aria-selected={c.id === channel.id} className="hb-chan-b">
-              <Icon name={c.id === "telegram" ? "send" : c.id === "email" ? "mail" : "instagram"} size={17} />{c.label}
+              <Icon name={c.id === "telegram" ? "send" : c.id === "email" ? "mail" : c.id === "x" ? "xlogo" : "instagram"} size={17} />{c.label}
             </Link>
           ))}
         </div>
@@ -105,13 +106,13 @@ function Hub({ pageId, type }: { pageId: string; type: TypeId }) {
           {shown.length && covers ? (
             <Covers list={shown} now={now} onOpen={open} />
           ) : shown.length ? (
-            <Grid list={shown} type={type} now={now} onOpen={open} />
+            <Grid list={shown} type={type} now={now} onOpen={open} look={xLook(data.items)} />
           ) : (
             <Empty page={page} type={type} filter={filter} />
           )}
 
           {page.id === "tradr_social" && type === "posts" && <Pitches list={data.pitches ?? []} />}
-          <Inspiration page={page} type={type} requests={data.requests} />
+          {channel.id !== "x" && <Inspiration page={page} type={type} requests={data.requests} />}
           <TasteBox page={page} type={type} />
           <p className="hb-trash"><Link href="/trash" className="rg-link">Trash</Link></p>
 
@@ -219,11 +220,11 @@ function Drafting({ type, list, now }: { type: NewsletterType; list: G[]; now: n
 
 // ---------- The gallery ----------
 
-function Grid({ list, type, now, onOpen }: { list: G[]; type: TypeId; now: number; onOpen: (id: string) => void }) {
+function Grid({ list, type, now, onOpen, look }: { list: G[]; type: TypeId; now: number; onOpen: (id: string) => void; look: XLook }) {
   const shape = type === "highlights" ? "round" : type === "posts" ? "post" : type === "stories" || type === "reels" ? "tall" : "card";
   return (
     <div className={`hb-grid ${shape}`}>
-      {list.map((g) => <Tile key={g.key} g={g} shape={shape} now={now} onOpen={onOpen} />)}
+      {list.map((g) => <Tile key={g.key} g={g} shape={shape} now={now} onOpen={onOpen} look={look} />)}
     </div>
   );
 }
@@ -257,13 +258,21 @@ function StatePill({ g, now }: { g: G; now: number }) {
   return <span className="hb-pill" data-s={g.state}>{STATE_LABEL[g.state]}{when ? ` · ${when}` : ""}</span>;
 }
 
-function Tile({ g, shape, now, onOpen }: { g: G; shape: string; now: number; onOpen: (id: string) => void }) {
+function Tile({ g, shape, now, onOpen, look }: { g: G; shape: string; now: number; onOpen: (id: string) => void; look: XLook }) {
   if (shape === "round") {
     return (
       <button className="hb-hl" onClick={() => onOpen(g.id)}>
         <span className="hb-hl-c">{g.cover ? <img src={g.cover} alt="" /> : null}</span>
         <span className="hb-hl-t">{g.title}</span>
         <StatePill g={g} now={now} />
+      </button>
+    );
+  }
+  if (channelOf(g.type) === "x") {
+    return (
+      <button className="hb-card xp-card" onClick={() => onOpen(g.id)} aria-label={g.title}>
+        <span className="xp-top"><StatePill g={g} now={now} /><span className="hb-card-m">{g.type === "tweets" ? g.title : ""}</span></span>
+        {g.type === "xprofile" ? <XProfile g={g} /> : <XPost g={g} look={look} />}
       </button>
     );
   }

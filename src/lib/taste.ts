@@ -54,6 +54,16 @@ const TASTE: Partial<Record<`${HubPageId}:${TypeId}` | TypeId, Taste>> = {
       "Pinned posts: 1080x1440, keep the top-right corner clear (Instagram's pin icon).",
     ],
   },
+  "tradr_app:tweets": {
+    intro: "Tradr on X (#610, 23 Dec): heavily trading, personal, real. English only.",
+    rules: [
+      "Within 280 characters. About half are words only; the rest carry a picture, a real app screen or a video.",
+      "Every date and feature is checked first. A look-back is clearly written as looking back.",
+      "No user numbers, no profit promises, no invented figures, testimonials or founder stories, never \"signal\".",
+      "Nothing about anything that isn't out yet.",
+      "Nothing is posted or scheduled on X without your OK for that exact tweet.",
+    ],
+  },
   "tradr_app:highlights": {
     rules: [
       "Covers: Tradr green radial gradient with a white liquid-glass line icon and a soft green shadow, 1080x1920.",

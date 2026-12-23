@@ -4,8 +4,8 @@
 // Names are lowercase, written like the handles (Mohamed, 4 Dec 2026).
 
 export type HubPageId = "tradr_app" | "range_fx" | "tradr_social" | "newsletter";
-export type ChannelId = "instagram" | "telegram" | "email";
-export type TypeId = "stories" | "posts" | "reels" | "highlights" | "group" | "bot" | "dms" | "monday" | "thursday";
+export type ChannelId = "instagram" | "telegram" | "email" | "x";
+export type TypeId = "stories" | "posts" | "reels" | "highlights" | "group" | "bot" | "dms" | "monday" | "thursday" | "tweets" | "xprofile";
 export type ItemState = "draft" | "scheduled" | "posted";
 
 /** Tradr Markets' Instagram handle (Mohamed, 4 Dec 2026: all lowercase). */
@@ -27,13 +27,17 @@ export type HubPage = {
   channels: HubChannel[];
 };
 
+/** Tradr on X (#610, 23 Dec 2026): tweets kept here as drafts. Nothing here posts to X; "xprofile" is the profile's look. */
+export const X_HANDLE = "tradr_app";
+const X: HubChannel = { id: "x", label: "X", types: ["tweets", "xprofile"], facts: [`@${X_HANDLE} on X`, "Nothing posts by itself"] };
+
 const IG: HubChannel = { id: "instagram", label: "Instagram", types: ["stories", "posts", "reels", "highlights"] };
 
 export const HUB_PAGES: HubPage[] = [
   {
     id: "tradr_app", slug: "tradr-app", name: "tradr__app", handle: "tradr__app", igPage: "tradr_app", color: "#16a34a",
     bio: "World's biggest social media platform for traders. Available on IOS and Web", links: [],
-    channels: [IG],
+    channels: [IG, X],
   },
   {
     id: "range_fx", slug: "range-fx", name: "range.fx", handle: "range.fx", igPage: "range_fx", color: "#ea7a0c",
@@ -62,11 +66,13 @@ export const REVIEW_HREF = "/tradr-markets/review";
 export const TYPE_LABEL: Record<TypeId, string> = {
   stories: "Stories", posts: "Posts", reels: "Reels", highlights: "Highlights",
   group: "Group posts", bot: "Bot", dms: "DMs", monday: "Monday Brief", thursday: "Thursday email",
+  tweets: "Tweets", xprofile: "Profile look",
 };
 /** One item of the type, in words ("a story"). */
 export const TYPE_ONE: Record<TypeId, string> = {
   stories: "story set", posts: "post", reels: "reel", highlights: "highlight",
   group: "group post", bot: "bot message", dms: "DM", monday: "Monday Brief", thursday: "Thursday email",
+  tweets: "tweet", xprofile: "profile look",
 };
 /** A type's name inside a sentence ("no reels yet", but "no Monday Brief yet"). */
 export const typeInText = (t: TypeId) => (t === "monday" || t === "thursday" ? TYPE_LABEL[t] : TYPE_LABEL[t].toLowerCase());
@@ -75,7 +81,7 @@ export const STATE_LABEL: Record<ItemState, string> = { draft: "Draft", schedule
 /** Posts and reels are scheduled through the Mac's poster (Instagram's own scheduler); the rest are tracked by hand. */
 export const POSTER_TYPES: TypeId[] = ["posts", "reels"];
 export const channelOf = (t: TypeId): ChannelId =>
-  t === "group" || t === "bot" || t === "dms" ? "telegram" : t === "monday" || t === "thursday" ? "email" : "instagram";
+  t === "tweets" || t === "xprofile" ? "x" : t === "group" || t === "bot" || t === "dms" ? "telegram" : t === "monday" || t === "thursday" ? "email" : "instagram";
 
 export const pageBySlug = (slug: string) => HUB_PAGES.find((p) => p.slug === slug) ?? null;
 export const pageById = (id: string) => HUB_PAGES.find((p) => p.id === id) ?? null;

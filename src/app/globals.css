@@ -817,3 +817,31 @@ dialog.sheet::backdrop { background: rgba(20, 20, 18, .35); }
 .hbv-cov img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .hbv-cov-c { font-size: 11.5px; opacity: .65; margin-top: 6px; line-height: 1.35; }
 .hbv-cov-c a { color: inherit; text-decoration: underline; }
+
+/* X (#610, 23 Dec 2026): tweets and the profile as X shows them */
+.xp-card { width: 100%; align-self: start; }
+.xp-top { display: flex; align-items: center; gap: 8px; width: 100%; }
+.xp { display: flex; gap: 10px; width: 100%; background: #000; color: #e7e9ea; border-radius: 14px; padding: 14px 14px 16px; text-align: left; font-size: 15px; line-height: 1.38; }
+.xp-av { flex: none; width: 40px; height: 40px; border-radius: 999px; object-fit: cover; background: #111; color: #2BB592; display: grid; place-items: center; font-weight: 800; }
+.xp-b { flex: 1; min-width: 0; display: block; }
+.xp-h { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xp-h span { color: #71767b; }
+.xp-t { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+.xp-a { color: #1d9bf0; }
+.xp-media { display: grid; gap: 2px; margin-top: 11px; border-radius: 16px; overflow: hidden; border: 1px solid #2f3336; }
+.xp-media[data-n="2"], .xp-media[data-n="3"], .xp-media[data-n="4"] { grid-template-columns: 1fr 1fr; }
+.xp-m { position: relative; display: block; aspect-ratio: 1; background: #0b0b0b; }
+.xp-m img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.xp-media video { display: block; width: 100%; max-height: 62dvh; object-fit: contain; background: #000; }
+.xp-play { position: absolute; inset: 0; margin: auto; width: 52px; height: 52px; border-radius: 999px; background: #1d9bf0; color: #fff; display: grid; place-items: center; font-size: 18px; padding-left: 3px; }
+.xpr { display: block; width: 100%; background: #000; color: #e7e9ea; border-radius: 14px; overflow: hidden; text-align: left; padding-bottom: 18px; }
+.xpr-ban { display: block; aspect-ratio: 3 / 1; background: #333639; }
+.xpr-ban img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.xpr-row { display: flex; justify-content: space-between; align-items: flex-start; padding: 0 14px; }
+.xpr-av { width: 23%; max-width: 134px; aspect-ratio: 1; margin-top: -11%; border-radius: 999px; border: 4px solid #000; background: #111; object-fit: cover; }
+.xpr-f { margin-top: 12px; background: #eff3f4; color: #0f1419; font-weight: 700; font-size: 14px; padding: 6px 16px; border-radius: 999px; }
+.xpr-n { display: block; padding: 8px 14px 0; font-size: 20px; font-weight: 800; line-height: 1.2; }
+.xpr-h { display: block; padding: 2px 14px 0; color: #71767b; font-size: 15px; }
+.xpr-bio { display: block; padding: 10px 14px 0; font-size: 15px; line-height: 1.38; white-space: pre-wrap; }
+.xp-stage { position: absolute; inset: 0; overflow-y: auto; touch-action: pan-y; background: #000; display: flex; padding: 60px 0 20px; }
+.xp-in { width: 100%; max-width: 600px; margin: auto; }

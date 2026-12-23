@@ -11,10 +11,12 @@ import { useToast } from "@/components/toast";
 import { Confirm, ScheduleSheet, SheetBox } from "@/components/media/reels";
 import { romeAt, romeDay } from "@/lib/reels";
 import { effPage } from "@/lib/pages";
-import { STATE_LABEL, TYPE_ONE, POSTER_TYPES, type HubPage } from "@/lib/hub";
+import { STATE_LABEL, TYPE_ONE, POSTER_TYPES, channelOf, type HubPage } from "@/lib/hub";
 import type { NewsDraft } from "@/lib/news";
 import type { ItemMedia } from "@/lib/items";
 import { NEWSLETTER, isNewsletter } from "@/lib/newsletter";
+import { XStage, xLook } from "./xpost";
+import { xLength, X_MAX } from "@/lib/x";
 import { ctxOf, useActs, type G, type HubData } from "./data";
 import { dayLabel, dayTime, plusDays, relDay } from "./fmt";
 
@@ -108,12 +110,14 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
     : nlSend ? (item!.missedAt ? `was for ${dayTime(nlSend, now)}` : `for ${dayTime(nlSend, now)} Rome, once approved`) : "not scheduled";
   const email = g.type === "monday" || g.type === "thursday";
   const tg = g.type === "group" || g.type === "bot" || g.type === "dms";
+  const x = channelOf(g.type) === "x";
 
   return (
     <div className="rv hbv" role="dialog" aria-modal="true" aria-label={g.title}>
       <div className={`rv-stage hbv-stage${email ? " light" : ""}`} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         {email ? <iframe key={g.id} className="hbv-mail" src={`/api/hub/email/${g.id}`} sandbox="" title={g.title} />
           : tg ? <TgBubble g={g} />
+          : x ? <XStage key={g.id} g={g} look={xLook(data.items)} />
           : <Track key={g.id} media={g.media.length ? g.media : g.item?.cover ? [g.item.cover] : []} />}
         <div className="rv-top">
           <button className="rv-round" onClick={onClose} aria-label="Close"><Icon name="x" size={20} /></button>
@@ -146,7 +150,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
         </div>
         {g.text && (
           <div className="rv-sec">
-            <div className="rv-sechead"><span>{email ? "Subject" : tg ? "Text" : "Caption"}</span><button className="rg-link" onClick={() => copy(g.text, toast)}>Copy</button></div>
+            <div className="rv-sechead"><span>{email ? "Subject" : tg ? "Text" : g.type === "tweets" ? "Tweet" : g.type === "xprofile" ? "Bio" : "Caption"}</span><button className="rg-link" onClick={() => copy(g.text, toast)}>Copy</button></div>
             <p className={`rv-caption${capOpen ? "" : " clamped"}`} onClick={() => setCapFor(id)}>{g.text}</p>
             {g.preview && <p className="rv-caption mt-2" style={{ color: "#a3a3a3" }}>{g.preview}</p>}
           </div>
@@ -154,7 +158,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
         {news?.cover && <CoverPick d={news} locked={g.handed || g.state === "posted"} />}
         <div className="rv-facts">
           <div><span>Page</span>{page.name}</div>
-          <div><span>Type</span>{TYPE_ONE[g.type]}{g.media.length > 1 ? ` · ${g.media.length} ${g.type === "posts" ? "slides" : "frames"}` : ""}</div>
+          <div><span>Type</span>{TYPE_ONE[g.type]}{g.media.length > 1 ? ` · ${g.media.length} ${g.type === "posts" ? "slides" : x ? "files" : "frames"}` : ""}</div>
           {news && POSTER_TYPES.includes(g.type) && <div><span>Goes out</span>{news.collab?.shared ? "One shared post on tradr__app and range.fx (range.fx as collaborator), through the Mac's poster" : ig === "tradr_app" ? "Through the Mac's poster (Instagram's scheduler)" : "By the poster once this page is set up, else by hand"}</div>}
           {news?.source && (
             <div><span>Clip from</span><a href={news.source.url} target="_blank" rel="noreferrer" className="rg-link">{news.source.name}{news.source.handle ? ` (${news.source.handle})` : ""} <Icon name="ext" size={12} /></a></div>
@@ -172,6 +176,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
               <span>{srcsOf(news).map((s) => <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="rg-link">{s.label || hostOf(s.url)}</a>)}</span>
             </div>
           )}
+          {g.type === "tweets" && <div><span>Length</span>{xLength(g.text)} of {X_MAX} characters</div>}
           {item?.source && <div><span>From</span>{item.source}</div>}
           <div><span>Added</span>{relDay(romeDay(g.createdAt), now)}</div>
         </div>
@@ -187,6 +192,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
         <TimeSheet title={g.state === "scheduled" ? "Change the time" : `Schedule this ${TYPE_ONE[g.type]}`} now={now} at={g.at}
           hint={g.type === "stories" || g.type === "highlights" ? "Instagram can't schedule stories from the web: Tradr Media keeps the time and you post it from the phone, then mark it posted."
             : tg ? "Telegram sending isn't built yet: Tradr Media keeps the time and you send it, then mark it posted."
+            : x ? "Nothing posts to X by itself: Tradr Media keeps the time and you post it on X, then mark it posted."
             : "Newsletter sending isn't built here yet: Tradr Media keeps the time and you send it from Resend, then mark it posted."}
           onSave={async (at) => { const ok = await actItem(item, "schedule", { at }); if (ok) { toast(`Scheduled ${dayTime(at, now)} Rome.`, { ms: 2000 }); setSheet(null); } }}
           onClose={() => setSheet(null)} />
