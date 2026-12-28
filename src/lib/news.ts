@@ -1,4 +1,5 @@
 import type { ReelLook, ReelPlan } from "./reels";
+import type { SlideBefore } from "./lastslides";
 
 // News desk: drafts made locally by the "make news posts" run, reviewed and posted by hand from Tradr Media.
 
@@ -94,6 +95,8 @@ export type NewsDraft = {
   /** #432 (Mohamed, 5 Dec 2026): a tradr__app carousel of our own, not a remake ("take the leap… create some of your
    *  own"). Shown as "Original" in Tradr Media; it has no ref, its facts are in `sources`. */
   original?: boolean;
+  /** #626 (Last slides): the last slides this post had before, newest last, for "Put back the one before". */
+  lastBefore?: SlideBefore[];
 };
 
 /** One reel on one page other than @tradr__app. `post` is the same hand-over record the poster keeps for @tradr__app
