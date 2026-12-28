@@ -884,6 +884,8 @@ dialog.sheet::backdrop { background: rgba(20, 20, 18, .35); }
 .ls-foot { flex: none; display: grid; gap: 8px; padding: 4px 16px calc(12px + env(safe-area-inset-bottom)); }
 .ls-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ls-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 3px; }
+/* Short windows: both slides shrink so the row to pick from stays in view. */
+.ls-screen .ls-pair { width: min(100%, 52dvh); }
 .ls-pair img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 14px; background: var(--soft); }
 .ls-pair [data-on] img { box-shadow: 0 0 0 3px var(--green); }
 .ls-pair figcaption { font-size: 13.5px; color: var(--muted); margin-top: 7px; line-height: 1.3; }
