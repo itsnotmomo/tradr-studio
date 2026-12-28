@@ -1,5 +1,5 @@
 import { body, route } from "@/lib/server/api";
-import { IG_MAX_LEAD_MS, IG_MIN_LEAD_MS, X_COPY_ON } from "@/lib/news";
+import { IG_MAX_LEAD_MS, IG_MIN_LEAD_MS, X_COPY_ON, markedAfterFailure } from "@/lib/news";
 import { deleteNews, getNews, getNewsDesk, mutateNews, plannedPageMembers, plannedReelIds, UserError } from "@/lib/server/store";
 import { isLook, ON_INSTAGRAM_MSG, PLAN_MAX_LEAD_MS, PLAN_MIN_LEAD_MS, romeAt, slotAt, slotTimes } from "@/lib/reels";
 import { LEGACY_PAGE, SHARED_PAGE, cleanHandle, pagesOf, pageTimes } from "@/lib/pages";
@@ -283,7 +283,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
       case "unmarkPosted": {
         const pl = d.pages?.[pageId];
         if (onPage && pl?.postedAt) { pl.postedAt = null; d.history.push({ at: now, what: `${pageCfg.name}: posted mark removed` }); }
-        else if (!onPage && d.status === "posted" && !d.post) { d.status = "approved"; d.postedAt = null; d.history.push({ at: now, what: "Posted mark removed" }); }
+        else if (!onPage && d.status === "posted" && (!d.post || markedAfterFailure(d))) { d.status = "approved"; d.postedAt = null; d.history.push({ at: now, what: "Posted mark removed" }); }
         break;
       }
       case "cover": {

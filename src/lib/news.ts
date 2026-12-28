@@ -130,10 +130,17 @@ export type Platform = "ig" | "x";
 export type PlatformState = "review" | "changes" | "ready" | "failed" | "posting" | "scheduled" | "posted" | "rejected";
 export type BoardTab = "review" | "scheduled" | "posted" | "pitches";
 
+/** Marked posted by hand after its automatic post failed before reaching Instagram (#628). */
+export const markedAfterFailure = (d: Pick<NewsDraft, "status" | "post">) =>
+  d.status === "posted" && d.post?.state === "failed" && !d.post.igScheduledAt;
+
 /** Where a draft stands on one platform. Instagram is scheduled at a time (Instagram's own scheduler); the tweet goes out at once. */
 export function platformState(d: NewsDraft, p: Platform, now: number): PlatformState {
   if (d.status === "rejected") return "rejected";
   const post = d.post;
+  // #628: he posted it himself after the automatic post failed: his mark wins. Not when Instagram already had it (then
+  // only the X half failed, and that warning stays).
+  if (markedAfterFailure(d)) return "posted";
   if (p === "ig") {
     if (post?.igScheduledAt) return post.igAt > now ? "scheduled" : "posted";
     if (post && (post.state === "queued" || post.state === "running")) return "posting";
