@@ -69,14 +69,16 @@ function Library() {
   const out = view === "out";
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Said in the page, not in a toast: a toast would cover "Pair with posts" and the buttons of the next screen.
+  const [did, setDid] = useState<Did | null>(null);
   const lib = data?.lastSlides;
   const drafts = useMemo(() => data?.drafts ?? [], [data]);
   const of = (g: SlideGroup) => (lib?.slides ?? []).filter((s) => s.group === g);
   const judging = of("judge").length;
   const mixed = useMemo(() => latestMix(drafts), [drafts]);
   const canPair = useMemo(() => (lib ? pairQueue(drafts, lib).length : 0), [drafts, lib]);
-  const show = (v: string | null) => router.replace(v ? `${LAST_SLIDES_HREF}?view=${v}` : LAST_SLIDES_HREF, { scroll: false });
-  const push = (v: string) => router.push(`${LAST_SLIDES_HREF}?view=${v}`, { scroll: false });
+  const show = (v: string | null) => { setDid(null); router.replace(v ? `${LAST_SLIDES_HREF}?view=${v}` : LAST_SLIDES_HREF, { scroll: false }); };
+  const push = (v: string) => { setDid(null); router.push(`${LAST_SLIDES_HREF}?view=${v}`, { scroll: false }); };
   const close = useCallback(() => router.replace(LAST_SLIDES_HREF, { scroll: false }), [router]);
   const opened = open ? lib?.slides.find((s) => s.id === open) ?? null : null;
 
@@ -103,6 +105,12 @@ function Library() {
             <button role="tab" aria-selected={out} onClick={() => show("out")}>Out {of("out").length}</button>
           </div>
 
+          {did && (
+            <p className="ls-line" role="status">
+              <span>{did.text}</span>
+              {did.undo && <button disabled={busy} onClick={did.undo}>Undo</button>}
+            </p>
+          )}
           {mixed && !out && (
             <p className="ls-line" role="status">
               <span>Mixed {posts(mixed.ids.length)}.</span>
@@ -111,7 +119,7 @@ function Library() {
                 const r = await mixUndo(mixed.mix);
                 setBusy(false);
                 if (r.error !== undefined) toast(r.error, { tone: "error" });
-                else toast(`${posts(r.ok.changed)} put back as ${r.ok.changed === 1 ? "it was" : "they were"}.${r.ok.left ? ` ${posts(r.ok.left)} changed since, left alone.` : ""}`);
+                else setDid({ text: `${posts(r.ok.changed)} put back as ${r.ok.changed === 1 ? "it was" : "they were"}.${r.ok.left ? ` ${posts(r.ok.left)} changed since, left alone.` : ""}` });
               }}>{busy ? <Spinner /> : "Undo"}</button>
             </p>
           )}
@@ -138,7 +146,15 @@ function Library() {
               const r = await judge(opened.id, "liked");
               setOpen(null);
               if (r.error !== undefined) toast(r.error, { tone: "error" });
-              else toast(`${opened.name} is in Liked again.`, { action: { label: "Undo", fn: () => void judge(opened.id, "out") } });
+              else {
+                setDid({ text: `${opened.name} is in Liked again.`, undo: async () => {
+                  setBusy(true);
+                  const u = await judge(opened.id, "out");
+                  setBusy(false);
+                  setDid(u.error !== undefined ? { text: u.error, bad: true } : null);
+                } });
+                window.scrollTo(0, 0);
+              }
             }} />
           )}
           {view === "pair" && <Pair data={data!} lib={lib} onClose={close} />}
@@ -344,6 +360,7 @@ function MixSheet({ drafts, lib, onClose, onDone }: { drafts: NewsDraft[]; lib: 
           if (r.error !== undefined) { toast(r.error, { tone: "error" }); onClose(); return; }
           if (r.ok.left) toast(`${posts(r.ok.left)} left as ${r.ok.left === 1 ? "it is" : "they are"}.`);
           onDone();
+          window.scrollTo(0, 0); // the "Mixed … Undo" line is at the top
         }}>{busy ? <Spinner /> : `Mix ${posts(n)}`}</button>
       </div>
     </SheetBox>
