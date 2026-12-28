@@ -6,7 +6,7 @@
 // No editing here: creation and changes happen in HQ with Sara. Phone and desktop are both first-class.
 
 import Link from "next/link";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Fragment, Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Spinner } from "@/components/ui";
 import { Icon } from "@/components/icons";
@@ -21,6 +21,7 @@ import { Viewer } from "./viewer";
 import { Inspiration } from "./inspiration";
 import { XPost, XProfile, xLook, type XLook } from "./xpost";
 import { dayLabel, dayTime, relDay, timeOf } from "./fmt";
+import { LAST_SLIDES_HREF, LAST_SLIDES_PAGE } from "@/lib/lastslides";
 import { NEWSLETTER, draftAtFor, isNewsletter, nextSendAt, sendDay, type NewsletterType } from "@/lib/newsletter";
 
 export function HubView({ pageId, type }: { pageId: string; type: TypeId }) {
@@ -125,7 +126,7 @@ function Hub({ pageId, type }: { pageId: string; type: TypeId }) {
 
 // ---------- The content-type tabs. tradr markets starts with "To review" (#432, 5 Dec 2026): the news run's drafts ----------
 
-export function TypeTabs({ page, types, active }: { page: HubPage; types: TypeId[]; active: TypeId | "review" }) {
+export function TypeTabs({ page, types, active }: { page: HubPage; types: TypeId[]; active: TypeId | "review" | "last-slides" }) {
   const { data } = useHub();
   const now = useNow(data?.now);
   const n = useMemo(() => (data && page.id === REVIEW_PAGE ? reviewList(data, now).length : 0), [data, page.id, now]);
@@ -135,7 +136,10 @@ export function TypeTabs({ page, types, active }: { page: HubPage; types: TypeId
         <Link href={REVIEW_HREF} role="tab" aria-selected={active === "review"} className="hb-type">To review{n > 0 && <span className="hb-type-n">{n}</span>}</Link>
       )}
       {types.map((t) => (
-        <Link key={t} href={hrefOf(page, t)} role="tab" aria-selected={t === active} className="hb-type">{TYPE_LABEL[t]}</Link>
+        <Fragment key={t}>
+          <Link href={hrefOf(page, t)} role="tab" aria-selected={t === active} className="hb-type">{TYPE_LABEL[t]}</Link>
+          {t === "posts" && page.id === LAST_SLIDES_PAGE && <Link href={LAST_SLIDES_HREF} role="tab" aria-selected={active === "last-slides"} className="hb-type">Last slides</Link>}
+        </Fragment>
       ))}
     </div>
   );

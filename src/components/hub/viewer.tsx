@@ -18,6 +18,8 @@ import { NEWSLETTER, isNewsletter } from "@/lib/newsletter";
 import { XStage, xLook } from "./xpost";
 import { xLength, X_MAX } from "@/lib/x";
 import { ctxOf, useActs, type G, type HubData } from "./data";
+import { LAST_SLIDES_PAGE, beforeOf, canChange } from "@/lib/lastslides";
+import { ChangeLast, useLastSlideActs } from "./lastslides";
 import { dayLabel, dayTime, plusDays, relDay } from "./fmt";
 
 type Props = { list: G[]; id: string; page: HubPage; now: number; drafts: NewsDraft[]; data: HubData; onMove: (id: string) => void; onClose: () => void };
@@ -26,9 +28,10 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
   const i = Math.max(0, list.findIndex((g) => g.id === id));
   const g = list[i];
   const { actNews, actItem, actEmail } = useActs();
+  const { back } = useLastSlideActs();
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | "schedule" | "time" | "trash" | "approve">(null);
+  const [sheet, setSheet] = useState<null | "schedule" | "time" | "trash" | "approve" | "last">(null);
   const [capFor, setCapFor] = useState<string | null>(null);
   const capOpen = capFor === id;
   const c = useMemo(() => ctxOf(data, now), [data, now]);
@@ -72,6 +75,8 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
   const ig = page.igPage && news ? effPage(news, page.igPage) : page.igPage;
   const run = async (key: string, fn: () => Promise<unknown>) => { setBusy(key); try { await fn(); } finally { setBusy(null); } };
 
+  const lib = page.id === LAST_SLIDES_PAGE ? data.lastSlides : undefined;
+
   const actions = (() => {
     type A = { key: string; label: string; icon: IconName; onClick: () => void; tone?: "good" | "danger" };
     const schedule: A = { key: "schedule", label: g.state === "scheduled" ? "Change time" : "Schedule", icon: "planner", onClick: () => setSheet(news ? "schedule" : "time") };
@@ -99,6 +104,14 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
     } else if (g.state === "draft") primary.push(schedule, posted);
     else if (g.state === "scheduled" && !g.handed) { primary.push(schedule, unschedule); rest.push(posted); }
     else if (g.state === "posted" && g.markedByHand) rest.push(notPosted);
+    // #626: only an unscheduled tradr__app picture draft that ends on one of our last slides.
+    if (news && lib && canChange(news, lib)) {
+      rest.push({ key: "last", label: "Change last slide", icon: "image", onClick: () => setSheet("last") });
+      if (beforeOf(news)) rest.push({ key: "lastback", label: "Put back the one before", icon: "undo", onClick: () => run("lastback", async () => {
+        const r = await back(news.id);
+        if (r.error !== undefined) toast(r.error, { tone: "error" }); else toast("Last slide put back.", { ms: 1800 });
+      }) });
+    }
     if (g.media.length) rest.push({ key: "dl", label: g.media.length > 1 ? `Download ${g.media.length}` : "Download", icon: "download", onClick: () => run("dl", () => download(g, toast)) });
     if (g.text) rest.push({ key: "copy", label: g.type === "monday" || g.type === "thursday" ? "Copy subject" : "Copy text", icon: "copy", onClick: () => copy(g.text, toast) });
     if (!g.handed && !(nl && g.state === "scheduled")) rest.push({ key: "trash", label: "Trash", icon: "trash", tone: "danger", onClick: () => setSheet("trash") });
@@ -211,6 +224,7 @@ export function Viewer({ list, id, page, now, drafts, data, onMove, onClose }: P
           </div>
         </SheetBox>
       )}
+      {sheet === "last" && news && lib && <ChangeLast draft={news} lib={lib} onClose={() => setSheet(null)} />}
       {sheet === "trash" && (
         <Confirm title="Move to Trash?" body="It leaves this gallery. Restore it any time from Trash." action="Move to Trash"
           onNo={() => setSheet(null)}

@@ -15,9 +15,10 @@ import { pageById, HUB_PAGES, REVIEW_PAGE, type HubPage, type HubPageId, type It
 import type { ItemMedia, MediaItem, MediaRequest } from "@/lib/items";
 import { isNewsletter } from "@/lib/newsletter";
 import type { Ctx } from "@/components/media/reels";
+import type { LastSlides } from "@/lib/lastslides";
 
 export type Pitch = { id: string; text: string; url: string | null; status: "pitch" | "queued"; why: string; createdAt: number; chosen: boolean };
-export type HubData = { drafts: NewsDraft[]; items: MediaItem[]; requests: MediaRequest[]; desk: NewsDesk & { rev: number }; pitches?: Pitch[]; previews?: Record<string, string>; now: number };
+export type HubData = { drafts: NewsDraft[]; items: MediaItem[]; requests: MediaRequest[]; desk: NewsDesk & { rev: number }; pitches?: Pitch[]; previews?: Record<string, string>; lastSlides?: LastSlides; now: number };
 
 export function useHub() {
   return useSWR<HubData>("/api/hub", async (path: string) => { const d = await fetcher<HubData>(path); setPreviews(d.previews); return d; }, {
