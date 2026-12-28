@@ -8,7 +8,7 @@ import useSWR from "swr";
 import { fetcher, api } from "@/lib/client/api";
 import { setPreviews } from "@/lib/client/playback";
 import { useToast } from "@/components/toast";
-import { endSlideOf, isReel, type NewsDesk, type NewsDraft } from "@/lib/news";
+import { endSlideOf, isReel, markedAfterFailure, type NewsDesk, type NewsDraft } from "@/lib/news";
 import { LEGACY_PAGE, byHand, effPage, handedOver, liveAtOn, pagesOf, placementOn, placeState } from "@/lib/pages";
 import { CAROUSEL_PAGES } from "@/lib/daily";
 import { pageById, HUB_PAGES, REVIEW_PAGE, type HubPage, type HubPageId, type ItemState, type TypeId } from "@/lib/hub";
@@ -84,7 +84,7 @@ function fromNews(d: NewsDraft, page: HubPage, type: TypeId, desk: NewsDesk, now
   const end = !isReel(d) && !d.noEnd ? endSlideOf(desk as NewsDesk) : null;
   if (end && type === "posts") media.push({ url: end.url, kind: "image", w: 1080, h: 1350 });
   const s0 = d.slides[0];
-  const markedByHand = ig === LEGACY_PAGE ? d.status === "posted" && !d.post : !!pl.postedAt;
+  const markedByHand = ig === LEGACY_PAGE ? d.status === "posted" && (!d.post || markedAfterFailure(d)) : !!pl.postedAt;
   return {
     key: `n:${d.id}`, kind: "news", id: d.id, page: page.id, type, title: d.title, text: d.caption, media,
     // #432 (6 Dec 2026): a clip reel's own cover (the person's photo) when it has one, else the video's frame.
