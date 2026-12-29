@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { Icon, type IconName } from "./icons";
 import { useAppState } from "@/lib/client/state";
-import { api } from "@/lib/client/api";
+import { signOut } from "@/lib/client/api";
 import { LANGS, LK } from "@/lib/langs";
 import { relTime } from "@/lib/time";
 import { AUTO_PUBLISH } from "@/lib/features";
@@ -34,10 +34,6 @@ function toggleSidebar() {
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const signOut = async () => {
-    await api("/api/auth/logout", { method: "POST" }).catch(() => {});
-    location.href = "/login";
-  };
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") { e.preventDefault(); toggleSidebar(); }
@@ -67,7 +63,7 @@ export function Shell({ children }: { children: ReactNode }) {
             {item({ href: "/book", label: "Book", icon: "book" })}
             {item({ href: "/trash", label: "Trash", icon: "trash" })}
             {item({ href: "/settings", label: "Settings", icon: "settings" })}
-            <button onClick={signOut} className="flex items-center gap-3 h-9 px-2.5 rounded-lg text-[14px] text-left text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]">
+            <button onClick={() => signOut()} className="flex items-center gap-3 h-9 px-2.5 rounded-lg text-[14px] text-left text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]">
               <Icon name="signout" size={17} /> Sign out
             </button>
           </div>

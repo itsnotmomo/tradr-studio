@@ -78,6 +78,16 @@ export async function requireSession() {
   return s;
 }
 
+/** #631: the move off Upstash could not bring the password along; until he sets one, nobody may sign out (nothing could let him back in). */
+export async function hasPassword() {
+  return !!(await vals.get(PW_KEY));
+}
+
+/** The first password, only while none is stored. False = one was already there. */
+export async function setFirstPassword(pw: string) {
+  return vals.set(PW_KEY, await hashPassword(pw), { nx: true });
+}
+
 export async function verifyPassword(pw: string) {
   const stored = await vals.get(PW_KEY);
   return !!stored && checkPassword(pw, stored);

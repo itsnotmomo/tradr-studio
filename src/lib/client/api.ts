@@ -30,3 +30,13 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
 }
 
 export const fetcher = <T,>(path: string) => api<T>(path);
+
+/** Sign this device out. Refused while no password is stored (#631): then he stays where he is and reads why. */
+export async function signOut(everywhere = false) {
+  try {
+    await api(everywhere ? "/api/auth/signout-all" : "/api/auth/logout", { method: "POST" });
+  } catch (e) {
+    if (everywhere || (e as ApiError).status === 409) return alert((e as Error).message);
+  }
+  location.href = "/login";
+}

@@ -8,7 +8,7 @@ import { PagesSettings } from "@/components/media/pages-settings";
 import { ErrorBox, PageHeader, Spinner, Warn, n } from "@/components/ui";
 import { ConfirmButton } from "@/components/publish";
 import { useToast } from "@/components/toast";
-import { api } from "@/lib/client/api";
+import { api, signOut } from "@/lib/client/api";
 import { refreshState, useAppState, type AppState } from "@/lib/client/state";
 import { uploadSlide } from "@/lib/client/upload";
 import { hashtagCount } from "@/lib/caption";
@@ -38,7 +38,7 @@ function Settings_() {
         <div className="flex flex-wrap gap-2 lg:hidden">
           <Link href="/book" className="btn"><Icon name="book" size={16} /> Book</Link>
           <Link href="/trash" className="btn"><Icon name="trash" size={16} /> Trash</Link>
-          <button className="btn" onClick={async () => { await api("/api/auth/logout", { method: "POST" }).catch(() => {}); location.href = "/login"; }}><Icon name="signout" size={16} /> Sign out</button>
+          <button className="btn" onClick={() => signOut()}><Icon name="signout" size={16} /> Sign out</button>
         </div>
         <PagesSettings />
         <Archived />
@@ -353,13 +353,18 @@ function Security() {
   const toast = useToast();
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
+  const [has, setHas] = useState(true); // false: none stored yet (#631), so he sets the first one here
+  useEffect(() => {
+    api<{ set: boolean }>("/api/auth/password").then((r) => setHas(r.set)).catch(() => {});
+  }, []);
   const change = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
       await api("/api/auth/password", { body: { current: cur, next } });
       setCur("");
       setNext("");
-      toast("Password changed. Other devices need to sign in again.");
+      setHas(true);
+      toast(has ? "Password changed. Other devices need to sign in again." : "Password set. Other devices need to sign in again.");
     } catch (err) {
       toast((err as Error).message, { tone: "error" });
     }
@@ -368,20 +373,22 @@ function Security() {
     <section className="card p-4 grid md:grid-cols-2 gap-5">
       <form onSubmit={change} className="flex flex-col gap-2">
         <h2 className="font-bold text-[15px]">Password</h2>
-        <input className="field" type="password" placeholder="Current password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
+        {has
+          ? <input className="field" type="password" placeholder="Current password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)} />
+          : <p className="text-[12.5px] muted">No password is set. Choose one here; you can sign out after that.</p>}
         <input className="field" type="password" placeholder="New password (12+ characters)" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
-        <button className="btn self-start" disabled={!cur || next.length < 12}>Change password</button>
+        <button className="btn self-start" disabled={(has && !cur) || next.length < 12}>{has ? "Change password" : "Set password"}</button>
       </form>
       <div className="flex flex-col gap-2 items-start">
         <h2 className="font-bold text-[15px]">Backup &amp; sessions</h2>
         <p className="text-[12.5px] muted">A full backup is saved automatically every night (kept 30 days). You can also download one now.</p>
         {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- an API route; the linter mistakes it for the /[page]/[type] pages (#432) */}
         <a className="btn" href="/api/backup">Download backup</a>
-        <ConfirmButton className="btn danger" confirm="Tap again to sign out everywhere" onConfirm={async () => { await api("/api/auth/signout-all", { method: "POST" }); location.href = "/login"; }}>
+        <ConfirmButton className="btn danger" confirm="Tap again to sign out everywhere" onConfirm={() => signOut(true)}>
           Sign out on all devices
         </ConfirmButton>
         {/* On a phone there's no sidebar, so signing out of this device lives here. */}
-        <button type="button" className="btn lg:hidden" onClick={async () => { await api("/api/auth/logout", { method: "POST" }).catch(() => {}); location.href = "/login"; }}>
+        <button type="button" className="btn lg:hidden" onClick={() => signOut()}>
           Sign out
         </button>
       </div>
