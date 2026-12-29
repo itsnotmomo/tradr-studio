@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import { scrypt as _scrypt, randomBytes, timingSafeEqual } from "node:crypto";
+import { scrypt as _scrypt, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { vals } from "./db";
 import { SESSION_COOKIE, SESSION_DAYS, signSession, verifySession } from "../session";
@@ -50,6 +50,7 @@ export async function login(email: string, password: string, ip: string): Promis
   const stored = await vals.get(PW_KEY);
   const emailOk = !!allowed && email.trim().toLowerCase() === allowed;
   const pwOk = !!stored && (await checkPassword(password, stored));
+  if (emailOk && !stored) return { ok: false, error: "No password is set yet. Open your private link to choose one." };
   if (!emailOk || !pwOk) {
     await recordFailure(ip);
     return { ok: false, error: "That email and password don't match." };
@@ -86,6 +87,33 @@ export async function hasPassword() {
 /** The first password, only while none is stored. False = one was already there. */
 export async function setFirstPassword(pw: string) {
   return vals.set(PW_KEY, await hashPassword(pw), { nx: true });
+}
+
+// #631: a private link to choose the first password from a signed-out phone. Only the code's hash is stored; it lasts an
+// hour, works once, and only while no password is stored.
+const linkKey = (code: string) => `auth:link:${createHash("sha256").update(code).digest("hex")}`;
+
+/** A new code for the link (scripts/password-link.ts). null = a password exists, so there is nothing to open. */
+export async function newPasswordCode(seconds = 60 * 60) {
+  if (await hasPassword()) return null;
+  const code = randomBytes(32).toString("base64url");
+  await vals.set(linkKey(code), "1", { ex: seconds });
+  return code;
+}
+
+export async function setPasswordByLink(code: string, next: string, ip: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (next.length < 12) return { ok: false, error: "Use at least 12 characters." };
+  if (await hasPassword()) return { ok: false, error: "A password is already set. Sign in with it." };
+  if (!code || !(await vals.take(linkKey(code)))) {
+    if (await rateLimit(ip)) return { ok: false, error: "Too many attempts. Try again in 15 minutes." };
+    await recordFailure(ip);
+    return { ok: false, error: "This link has expired or was already used. Ask Maya for a new one." };
+  }
+  if (!(await setFirstPassword(next))) return { ok: false, error: "A password is already set. Sign in with it." };
+  await bumpSessionVersion(); // other devices sign in again with it
+  await vals.del(`auth:fail:${ip}`); // his earlier tries with the lost password don't count against him
+  await issueSession();
+  return { ok: true };
 }
 
 export async function verifyPassword(pw: string) {

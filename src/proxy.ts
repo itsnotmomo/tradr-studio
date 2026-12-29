@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/session";
 
-// Everything is private except the login page, the login endpoint and the
+// Everything is private except the login page, the login endpoint, the private-link pair (it checks its one-time code, #631) and the
 // scheduler endpoint (which checks its own bearer secret).
-const PUBLIC = [/^\/login$/, /^\/api\/auth\/login$/, /^\/api\/cron\//];
+const PUBLIC = [/^\/login$/, /^\/api\/auth\/login$/, /^\/choose-password$/, /^\/api\/auth\/choose$/, /^\/api\/cron\//];
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
