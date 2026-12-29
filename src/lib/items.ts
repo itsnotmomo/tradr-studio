@@ -1,5 +1,5 @@
 // Tradr Media v3 (#432): content that isn't a reel or a carousel the poster can schedule (stories, highlights,
-// Telegram posts, emails). Stored in its own Redis hash "items"; only three states, set by hand in Tradr Media
+// Telegram posts, emails). Stored as "items" documents; only three states, set by hand in Tradr Media
 // (Posted = he marked it posted). Nothing here ever reads Instagram, Telegram or Resend.
 import type { HubPageId, ItemState, RequestMode, TypeId } from "./hub";
 

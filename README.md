@@ -57,8 +57,11 @@ planned ideas with slide text per language and their reference posts; the Notes 
 ## Stack
 
 - **Next.js 16** (App Router) on **Vercel** (Hobby). `src/proxy.ts` blocks everything without a valid session.
-- **Upstash Redis** (Vercel Marketplace) for all data. Documents are JSON in hashes, every write is a compare-and-set in Lua
-  (`src/lib/server/store.ts`), and two sorted sets (`due`, `inflight`) drive the scheduler.
+- **Supabase Postgres** for all data (since 29 Dec 2026, #631; before that Upstash Redis): the Tradr project's own schema
+  `tradr_media`, reached only with its own login `media_app`, which can read nothing of the app's. Tables and functions:
+  `db/schema.sql`. Documents are JSON, one row each; every write is a compare-and-set (`src/lib/server/store.ts`), and two
+  small lists (`due`, `inflight`) drive the scheduler. A full read asks only for what changed since the last one.
+  Tests: `src/lib/server/db.test.ts`, against a throwaway local Postgres.
 - **Vercel Blob** (public store) for images. Meta must be able to fetch slide URLs at publish time.
 - **Scheduler**: `GET /api/cron/tick` with `Authorization: Bearer $CRON_SECRET`, called every minute by cron-job.org and
   daily by Vercel Cron (`vercel.json`) as a backstop. It publishes due posts, recovers interrupted attempts, refreshes numbers,
@@ -70,7 +73,7 @@ planned ideas with slide text per language and their reference posts; the Notes 
 
 | Variable | What |
 |---|---|
-| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | Upstash Redis (set by the integration) |
+| `MEDIA_DATABASE_URL` | Tradr Media's own login to Supabase (transaction pooler, port 6543) |
 | `BLOB_READ_WRITE_TOKEN` | Vercel Blob (set by the store) |
 | `STUDIO_SECRET` | Signs sessions and encrypts Meta tokens. Changing it signs everyone out and requires reconnecting Meta. |
 | `ALLOWED_EMAIL` | The only email that can sign in |

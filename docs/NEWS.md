@@ -30,10 +30,10 @@ npx tsx scripts/news/render.ts .news/<date>/<slug>/spec.json     # preview only
 $D publish .news/<date>/<slug>/spec.json                          # render + upload + draft
 ```
 
-## Data (Studio Redis, shared by dev and prod)
-- `news` hash: drafts (`NewsDraft` in `src/lib/news.ts`), status draft → approved → posted (or changes / rejected).
+## Data (Supabase schema `tradr_media`, shared by dev and prod)
+- `news` documents: drafts (`NewsDraft` in `src/lib/news.ts`), status draft → approved → posted (or changes / rejected).
   The spec is stored on the draft (`spec`) so a change request can be redone from anywhere.
-- `newsq` hash: suggestions from the "Suggest a story" box.
+- `newsq` documents: suggestions from the "Suggest a story" box.
 - `kv` → `news-desk`: references, style guide, end-slide options + choice, last run summary.
 - Slides are in Blob under `news/<draftId>/v<version>-<n>.jpg|mp4`. The end slide is NOT in a draft's slides; Studio
   appends the chosen one, so changing the choice applies everywhere.
@@ -49,8 +49,8 @@ Instagram and X boards show, grouped the same way (To review / Scheduled / Poste
 recent), plus the Style screen. It uses the same reads as the boards (`GET /api/news`: `listNews`, `listSuggestions`,
 `getNewsDesk`) and the same grouping code (`platformState` / `tabOf` in `src/lib/news.ts`).
 
-It can't change anything: it imports only the store's read functions, gives the Redis client the **read-only** token
-(`KV_REST_API_READ_ONLY_TOKEN`, which Upstash refuses for any write), and drops the Blob write token. It prints no keys.
+It can't change anything: it imports only the store's read functions, sets `MEDIA_READ_ONLY=1` (then the store refuses
+every write), and drops the Blob write token. It prints no keys.
 
 From `~/Desktop/tradrig` (zsh: use the alias, a `$L` variable doesn't split into words):
 ```sh
