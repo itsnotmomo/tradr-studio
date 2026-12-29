@@ -1,5 +1,5 @@
 import "server-only";
-import { hashToObject, redis } from "./redis";
+import { casDoc, marksIn, readDoc, readDocs, removeDoc, syncMark, versionOf, type Doc, type Mark } from "./db";
 import { LK } from "../langs";
 import { slotFromTime } from "../slots";
 import type { Inspo, Lang, PlanItem, Post, Settings, Variant } from "../types";
@@ -8,61 +8,17 @@ import { NEWS_DESK_DEFAULTS, type NewsDesk, type NewsDraft, type NewsSuggestion 
 import type { MediaItem, MediaRequest } from "../items";
 
 // ---------------------------------------------------------------------------
-// Documents live as JSON in Redis hashes (one hash per collection) with a
-// sibling hash of revision numbers. Every write is a compare-and-set in Lua,
-// so the scheduler and the editor can never overwrite each other's changes.
-// Posts also maintain two sorted sets the scheduler reads:
-//   due      "postId:lang" → when to publish (ms)
-//   inflight "postId:lang" → when the current publish attempt started (ms)
+// Documents live as JSON, one row each, with a revision number (db.ts, db/schema.sql). Every write is a
+// compare-and-set in the database, so the scheduler and the editor can never overwrite each other's changes.
+// The same write keeps the small lists right that the scheduler and the Mac's poster read instead of every document:
+//   due              "postId:lang" → when to publish (ms)
+//   inflight         "postId:lang" → when the current publish attempt started (ms)
+//   news:queued      drafts whose post is waiting for the Mac's poster (25 Nov 2026)
+//   reels:plan       planned reels not yet released to the poster → slot time (29 Nov 2026)
+//   reels:plan:pages, news:pagequeued   the same per page placement, member "id@page" (#380)
 // ---------------------------------------------------------------------------
 
-const CAS = `
-local cur = redis.call('HGET', KEYS[2], ARGV[1])
-if (cur or '0') ~= ARGV[2] then return -1 end
-redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
-local nr = redis.call('HINCRBY', KEYS[2], ARGV[1], 1)
-for i = 4, #ARGV, 3 do
-  local m = ARGV[1] .. ':' .. ARGV[i]
-  if ARGV[i + 1] == '' then redis.call('ZREM', KEYS[3], m) else redis.call('ZADD', KEYS[3], ARGV[i + 1], m) end
-  if ARGV[i + 2] == '' then redis.call('ZREM', KEYS[4], m) else redis.call('ZADD', KEYS[4], ARGV[i + 2], m) end
-end
-return nr`;
-
-const DEL = `
-redis.call('HDEL', KEYS[1], ARGV[1])
-redis.call('HDEL', KEYS[2], ARGV[1])
-for i = 2, #ARGV do
-  redis.call('ZREM', KEYS[3], ARGV[1] .. ':' .. ARGV[i])
-  redis.call('ZREM', KEYS[4], ARGV[1] .. ':' .. ARGV[i])
-end
-return 1`;
-
-// News drafts whose post is waiting for the Mac's poster (25 Nov 2026, Upstash bandwidth): a small set kept in the same
-// Lua write as the draft itself, so it is always current. The poster checks it every 30 s instead of reading every draft.
-// Reels planner (29 Nov 2026): planned reels not yet released to the poster sit in a small sorted set (id → slot time),
-// written in the same Lua call, so the poster reads only the ones due soon instead of every draft.
-const NEWS_CAS = `
-local cur = redis.call('HGET', KEYS[2], ARGV[1])
-if (cur or '0') ~= ARGV[2] then return -1 end
-redis.call('HSET', KEYS[1], ARGV[1], ARGV[3])
-local nr = redis.call('HINCRBY', KEYS[2], ARGV[1], 1)
-if ARGV[4] == '1' then redis.call('SADD', KEYS[3], ARGV[1]) else redis.call('SREM', KEYS[3], ARGV[1]) end
-if ARGV[5] ~= '' then redis.call('ZADD', KEYS[4], ARGV[5], ARGV[1]) else redis.call('ZREM', KEYS[4], ARGV[1]) end
--- Three pages (#380): the same for each page placement (member "id@page"): ARGV[6..] = member, slot time or '', queued 0/1.
-for i = 6, #ARGV, 3 do
-  if ARGV[i + 1] ~= '' then redis.call('ZADD', KEYS[5], ARGV[i + 1], ARGV[i]) else redis.call('ZREM', KEYS[5], ARGV[i]) end
-  if ARGV[i + 2] == '1' then redis.call('SADD', KEYS[6], ARGV[i]) else redis.call('SREM', KEYS[6], ARGV[i]) end
-end
-return nr`;
-
-/** Sets the marker for one draft to what a full read saw, only if the draft hasn't changed since (same rev). */
-const SYNC_QUEUED = `
-local cur = redis.call('HGET', KEYS[1], ARGV[1])
-if (cur or '0') ~= ARGV[2] then return 0 end
-if ARGV[3] == '1' then redis.call('SADD', KEYS[2], ARGV[1]) else redis.call('SREM', KEYS[2], ARGV[1]) end
-return 1`;
-
-type Coll = "posts" | "inspo" | "plans" | "kv" | "news" | "newsq" | "items" | "requests";
+export type Coll = "posts" | "inspo" | "plans" | "kv" | "news" | "newsq" | "items" | "requests";
 const K = { due: "due", inflight: "inflight", newsQueued: "news:queued", reelsPlan: "reels:plan", pagePlan: "reels:plan:pages", pageQueued: "news:pagequeued" };
 
 export class ConflictError extends Error {}
@@ -76,54 +32,60 @@ export class UserError extends Error {
   }
 }
 
+const parse = <T>(d: Doc): T => ({ ...JSON.parse(d.body), rev: d.rev });
+
 async function readAll<T>(coll: Coll): Promise<T[]> {
-  const p = redis().pipeline();
-  p.hgetall(coll);
-  p.hgetall(coll + ":rev");
-  const [rawDocs, rawRevs] = await p.exec();
-  const docs = hashToObject(rawDocs), revs = hashToObject(rawRevs);
-  return Object.entries(docs).map(([id, json]) => ({ ...JSON.parse(json), rev: Number(revs[id] || 0) }));
+  return (await readDocs(coll)).map((d) => parse<T>(d));
 }
 
 async function readOne<T>(coll: Coll, id: string): Promise<T | null> {
-  const p = redis().pipeline();
-  p.hget(coll, id);
-  p.hget(coll + ":rev", id);
-  const [json, rev] = (await p.exec()) as [string | null, string | number | null];
-  if (!json) return null;
-  return { ...JSON.parse(json), rev: Number(rev || 0) };
+  const d = await readDoc(coll, id);
+  return d && parse<T>(d);
 }
 
-function postIndexArgs(p: Post) {
-  const out: string[] = [];
-  for (const k of LK) {
-    const v = p.variants[k];
-    const due = v.state === "scheduled" ? String(v.nextAttemptAt ?? v.scheduledAt ?? "") : "";
-    const inflight = v.state === "publishing" ? String(v.attemptStartedAt ?? Date.now()) : "";
-    out.push(k, due, inflight);
-  }
-  return out;
+/** One number that changes whenever anything in these collections does. */
+export async function changeMark(colls: Coll[]) {
+  return (await Promise.all(colls.map((c) => versionOf(c)))).join(".");
 }
 
-async function cas(coll: Coll, id: string, expectedRev: number, doc: { rev?: number }, extra: string[] = []) {
+function postMarks(p: Post): Mark[] {
+  return LK.flatMap((k) => {
+    const v = p.variants[k], member = `${p.id}:${k}`;
+    return [
+      { list: K.due, member, score: v.state === "scheduled" ? v.nextAttemptAt ?? v.scheduledAt ?? null : null },
+      { list: K.inflight, member, score: v.state === "publishing" ? v.attemptStartedAt ?? Date.now() : null },
+    ];
+  });
+}
+
+function newsMarks(id: string, d: Partial<NewsDraft>): Mark[] {
+  return [
+    { list: K.newsQueued, member: id, score: d.post?.state === "queued" ? 0 : null },
+    { list: K.reelsPlan, member: id, score: d.plan && !d.post && d.status !== "rejected" ? d.plan.at : null },
+    ...pageIndex(id, d).flatMap((x) => [
+      { list: K.pagePlan, member: x.member, score: x.at === "" ? null : Number(x.at) },
+      { list: K.pageQueued, member: x.member, score: x.queued ? 0 : null },
+    ]),
+  ];
+}
+
+/** Where a document stands on the small lists (also used to rebuild them when documents are loaded from a copy). */
+export function marksOf(coll: Coll, id: string, doc: unknown): Mark[] {
+  if (coll === "news") return newsMarks(id, doc as Partial<NewsDraft>);
+  if (coll === "posts") return postMarks(doc as Post);
+  return [];
+}
+
+async function cas(coll: Coll, id: string, expectedRev: number, doc: { rev?: number }) {
   const { rev: _rev, ...body } = doc;
   void _rev;
-  if (coll === "news") {
-    const nd = body as Partial<NewsDraft>;
-    const queued = nd.post?.state === "queued" ? "1" : "0";
-    const planned = nd.plan && !nd.post && nd.status !== "rejected" ? String(nd.plan.at) : "";
-    const pages = pageIndex(id, nd).flatMap((x) => [x.member, x.at, x.queued ? "1" : "0"]);
-    const r = await redis().eval(NEWS_CAS, [coll, coll + ":rev", K.newsQueued, K.reelsPlan, K.pagePlan, K.pageQueued], [id, String(expectedRev), JSON.stringify(body), queued, planned, ...pages]);
-    if (Number(r) === -1) throw new ConflictError(`${coll}/${id} changed`);
-    return Number(r);
-  }
-  const r = await redis().eval(CAS, [coll, coll + ":rev", K.due, K.inflight], [id, String(expectedRev), JSON.stringify(body), ...extra]);
-  if (Number(r) === -1) throw new ConflictError(`${coll}/${id} changed`);
-  return Number(r);
+  const r = await casDoc(coll, id, expectedRev, JSON.stringify(body), marksOf(coll, id, body));
+  if (r === -1) throw new ConflictError(`${coll}/${id} changed`);
+  return r;
 }
 
 async function mutate<T extends { rev: number }>(
-  coll: Coll, id: string, fn: (doc: T) => T | void | Promise<T | void>, index?: (doc: T) => string[], fallback?: () => T,
+  coll: Coll, id: string, fn: (doc: T) => T | void | Promise<T | void>, fallback?: () => T,
 ): Promise<T> {
   for (let attempt = 0; attempt < 8; attempt++) {
     const cur = (await readOne<T>(coll, id)) ?? (fallback ? { ...fallback(), rev: 0 } : null);
@@ -131,7 +93,7 @@ async function mutate<T extends { rev: number }>(
     const draft: T = structuredClone(cur);
     const next = ((await fn(draft)) ?? draft) as T;
     try {
-      const rev = await cas(coll, id, cur.rev, next, index ? index(next) : []);
+      const rev = await cas(coll, id, cur.rev, next);
       return { ...next, rev };
     } catch (e) {
       if (!(e instanceof ConflictError)) throw e;
@@ -179,7 +141,7 @@ export async function createPost(init: Partial<Post>, s: Settings): Promise<Post
     id: uid(), title: "", notes: "", date: null, slot: "morning", kind: "post", inspoId: null, createdAt: now, updatedAt: now,
     ...init, variants, rev: 0,
   };
-  p.rev = await cas("posts", p.id, 0, p, postIndexArgs(p));
+  p.rev = await cas("posts", p.id, 0, p);
   return p;
 }
 
@@ -189,25 +151,22 @@ export function mutatePost(id: string, fn: (p: Post) => Post | void | Promise<Po
     const out = (await fn(p)) ?? p;
     out.updatedAt = Date.now();
     return out;
-  }, postIndexArgs);
+  });
 }
 
 export async function deletePost(id: string) {
-  await redis().eval(DEL, ["posts", "posts:rev", K.due, K.inflight], [id, ...LK]);
+  await removeDoc("posts", id, LK.flatMap((k) => [K.due, K.inflight].map((list) => ({ list, member: `${id}:${k}`, score: null }))));
 }
 
 /** Variants whose publish time has come. Returns [postId, lang] pairs. */
 export async function dueVariants(now: number, limit = 10): Promise<[string, Lang][]> {
-  const members = (await redis().zrange(K.due, 0, now, { byScore: true, offset: 0, count: limit })) as string[];
-  return members.map((m) => m.split(":") as [string, Lang]);
+  return (await marksIn(K.due, 0, now, limit)).map((m) => m.member.split(":") as [string, Lang]);
 }
 export async function stuckVariants(olderThan: number): Promise<[string, Lang][]> {
-  const members = (await redis().zrange(K.inflight, 0, olderThan, { byScore: true })) as string[];
-  return members.map((m) => m.split(":") as [string, Lang]);
+  return (await marksIn(K.inflight, 0, olderThan)).map((m) => m.member.split(":") as [string, Lang]);
 }
 export async function nextDueAt(): Promise<number | null> {
-  const r = (await redis().zrange(K.due, 0, 0, { withScores: true })) as (string | number)[];
-  return r.length >= 2 ? Number(r[1]) : null;
+  return (await marksIn(K.due, 0, undefined, 1))[0]?.score ?? null;
 }
 
 // ---------- Inspo ----------
@@ -230,7 +189,7 @@ export const mutateInspo = (id: string, fn: (d: Inspo) => Inspo | void | Promise
     return out;
   });
 export async function deleteInspo(id: string) {
-  await redis().eval(DEL, ["inspo", "inspo:rev", K.due, K.inflight], [id]);
+  await removeDoc("inspo", id, []);
 }
 
 // ---------- Content plan ----------
@@ -255,7 +214,7 @@ export async function getKv<T>(id: string, fallback: () => T): Promise<T & { rev
   return (await readOne<T & { rev: number }>("kv", id)) ?? { ...fallback(), rev: 0 };
 }
 export const mutateKv = <T>(id: string, fallback: () => T, fn: (d: T & { rev: number }) => (T & { rev: number }) | void) =>
-  mutate<T & { rev: number }>("kv", id, fn, undefined, () => ({ ...fallback(), rev: 0 }));
+  mutate<T & { rev: number }>("kv", id, fn, () => ({ ...fallback(), rev: 0 }));
 
 // ---------- News desk ----------
 
@@ -275,29 +234,26 @@ export const mutateNews = (id: string, fn: (d: NewsDraft) => NewsDraft | void) =
   });
 export async function deleteNews(id: string) {
   const cur = await getNews(id);
-  await redis().eval(DEL, ["news", "news:rev", K.due, K.inflight], [id]);
-  await redis().srem(K.newsQueued, id);
-  await redis().zrem(K.reelsPlan, id);
-  for (const x of pageIndex(id, cur ?? {})) { await redis().zrem(K.pagePlan, x.member); await redis().srem(K.pageQueued, x.member); }
+  await removeDoc("news", id, newsMarks(id, cur ?? {}).map((m) => ({ ...m, score: null })));
 }
 
 // Three pages (#380): a reel planned on a page other than @tradr__app sits in its own small sorted set, member "id@page",
 // so the legacy set and everything reading it stay exactly as they were.
 /** Page placements whose slot is between `from` and `until` (ms): a few bytes. */
 export const plannedPageMembers = async (until: number, from = 0) =>
-  ((await redis().zrange(K.pagePlan, from, until, { byScore: true })) as string[]).map(String);
+  (await marksIn(K.pagePlan, from, until)).map((m) => m.member);
 /** Every planned page placement (read only when a page's default times change). */
-export const allPlannedPageMembers = async () => ((await redis().zrange(K.pagePlan, 0, -1)) as string[]).map(String);
+export const allPlannedPageMembers = async () => (await marksIn(K.pagePlan)).map((m) => m.member);
 /** Page placements waiting for the poster. */
-export const queuedPageMembers = async () => ((await redis().smembers(K.pageQueued)) as string[]).map(String);
+export const queuedPageMembers = async () => (await marksIn(K.pageQueued)).map((m) => m.member);
 
 /** Planned reels whose slot is before `until` (ms): a few bytes, read by the poster every 30 s. */
-export const plannedReelIds = async (until: number) => ((await redis().zrange(K.reelsPlan, 0, until, { byScore: true })) as string[]).map(String);
+export const plannedReelIds = async (until: number) => (await marksIn(K.reelsPlan, 0, until)).map((m) => m.member);
 /** Every planned (not yet released) reel id: read only when the slot times change. */
-export const allPlannedReelIds = async () => ((await redis().zrange(K.reelsPlan, 0, -1)) as string[]).map(String);
+export const allPlannedReelIds = async () => (await marksIn(K.reelsPlan)).map((m) => m.member);
 
 /** The ids of drafts waiting for the poster: a few bytes, instead of every draft. */
-export const queuedNewsIds = async () => ((await redis().smembers(K.newsQueued)) as string[]).map(String);
+export const queuedNewsIds = async () => (await marksIn(K.newsQueued)).map((m) => m.member);
 
 /** After a full read: brings the marker in line with what was read (a draft queued by older code, a marker left by a
  *  deleted draft). Drafts changed since the read are left alone; their own write already set the marker. */
@@ -310,7 +266,7 @@ export async function syncQueuedNews(drafts: NewsDraft[]) {
     if (q !== marked.has(d.id)) fix.push([d.id, d.rev, q]);
   }
   for (const id of marked) if (!want.has(id)) fix.push([id, 0, false]);
-  for (const [id, rev, q] of fix) await redis().eval(SYNC_QUEUED, ["news:rev", K.newsQueued], [id, String(rev), q ? "1" : "0"]);
+  for (const [id, rev, q] of fix) await syncMark("news", id, rev, K.newsQueued, q);
   return fix.length;
 }
 
@@ -328,7 +284,7 @@ export const mutateSuggestion = (id: string, fn: (d: NewsSuggestion) => NewsSugg
     return out;
   });
 export async function deleteSuggestion(id: string) {
-  await redis().eval(DEL, ["newsq", "newsq:rev", K.due, K.inflight], [id]);
+  await removeDoc("newsq", id, []);
 }
 
 export const getNewsDesk = () => getKv<NewsDesk>("news-desk", () => structuredClone(NEWS_DESK_DEFAULTS));

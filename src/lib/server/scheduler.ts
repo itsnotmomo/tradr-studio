@@ -1,6 +1,6 @@
 import "server-only";
 import { put, list, del } from "@vercel/blob";
-import { hashToObject, redis } from "./redis";
+import { fieldsOf, setField, vals } from "./db";
 import { dueVariants, getKv, getNewsDesk, listInspo, listNews, listPlans, listPosts, listSuggestions, stuckVariants } from "./store";
 import { getConnection, getSettings, mutateConnection } from "./settings";
 import { metricsDue, publishVariant, recoverStuck, refreshMetrics, type PublishOutcome } from "./publisher";
@@ -20,17 +20,14 @@ import type { Lang } from "../types";
 const HEARTBEAT = "sched:last";
 
 export async function schedulerHealth() {
-  const p = redis().pipeline();
-  p.get(HEARTBEAT);
-  p.get("sched:result");
-  const [last, result] = (await p.exec()) as [string | null, string | null];
+  const [last, result] = await Promise.all([vals.get(HEARTBEAT), vals.get("sched:result")]);
   return { lastTickAt: last ? Number(last) : null, lastResult: result };
 }
 
 /** Runs once a minute (cron-job.org) and once a day (Vercel Cron, as a backstop). */
 export async function tick() {
   const now = Date.now();
-  await redis().set(HEARTBEAT, String(now));
+  await vals.set(HEARTBEAT, String(now));
   await noteRecovery().catch(() => {});
   const out: { published: PublishOutcome[]; recovered: number; metrics: number; daily: string | null; notified: string[] } = {
     published: [], recovered: 0, metrics: 0, daily: null, notified: [],
@@ -60,12 +57,12 @@ export async function tick() {
   }
 
   // Reel videos: deleted 48 h after being marked Posted. Checked every 15 minutes.
-  if (await redis().set("job:videos", "1", { nx: true, ex: 14 * 60 })) {
+  if (await vals.set("job:videos", "1", { nx: true, ex: 14 * 60 })) {
     await cleanupPostedVideos(now).catch((e) => console.error("video cleanup failed", e));
   }
 
   // 3. Numbers, every 15 minutes at most.
-  if (await redis().set("job:metrics", "1", { nx: true, ex: 14 * 60 })) {
+  if (await vals.set("job:metrics", "1", { nx: true, ex: 14 * 60 })) {
     const posts = await listPosts();
     const jobs: [string, Lang][] = [];
     for (const p of posts) for (const k of LK) if (metricsDue(p.variants[k], now)) jobs.push([p.id, k]);
@@ -78,12 +75,12 @@ export async function tick() {
   // 4. Once a day: followers, token health, backup.
   const settings = await getSettings();
   const today = utcToZoned(now, settings.timezone).date;
-  if (await redis().set(`job:daily:${today}`, "1", { nx: true, ex: 3 * 86400 })) {
+  if (await vals.set(`job:daily:${today}`, "1", { nx: true, ex: 3 * 86400 })) {
     out.daily = await daily(today).catch((e) => `daily failed: ${(e as Error).message}`);
   }
 
   const summary = [...out.published.filter((x) => x.result !== "skipped").map((x) => `${x.lang}:${x.result}`), ...(out.notified.length ? [`${out.notified.length} notification${out.notified.length === 1 ? "" : "s"}`] : [])].join(" ");
-  await redis().set("sched:result", JSON.stringify({ at: now, summary, recovered: out.recovered, metrics: out.metrics }));
+  await vals.set("sched:result", JSON.stringify({ at: now, summary, recovered: out.recovered, metrics: out.metrics }));
   return out;
 }
 
@@ -98,7 +95,7 @@ export async function snapshotFollowers(dateKey: string) {
       const prof = await accountProfile(a.igUserId, decrypt(a.tokenEnc));
       profiles[k] = prof;
       errors[k] = null;
-      if (prof.followers_count != null) await redis().hset(`followers:${k}`, { [dateKey]: String(prof.followers_count) });
+      if (prof.followers_count != null) await setField(`followers:${k}`, dateKey, String(prof.followers_count));
     } catch (e) {
       errors[k] = describeGraphError(e).message;
     }
@@ -137,6 +134,7 @@ async function daily(today: string) {
     }
   }
   await backup(today);
+  await vals.sweep();
   return "ok";
 }
 
@@ -144,7 +142,7 @@ async function daily(today: string) {
 export async function backup(today: string) {
   const [posts, inspo, plans, notes, settings, news, newsSuggestions, newsDesk] = await Promise.all([listPosts(), listInspo(), listPlans(), getKv("inspoNotes", () => ({})), getSettings(), listNews(), listSuggestions(), getNewsDesk()]);
   const followers: Record<string, Record<string, string>> = {};
-  for (const k of LK) followers[k] = hashToObject(await redis().hgetall(`followers:${k}`));
+  for (const k of LK) followers[k] = await fieldsOf(`followers:${k}`);
   const body = JSON.stringify({ app: "tradr-studio", version: 2, exportedAt: new Date().toISOString(), settings, posts, inspo, plans, notes, followers, news, newsSuggestions, newsDesk });
   await put(`backups/tradr-studio-${today}.json`, body, { access: "public", contentType: "application/json", addRandomSuffix: true });
   const { blobs } = await list({ prefix: "backups/" });

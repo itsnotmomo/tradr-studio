@@ -1,5 +1,5 @@
 import "server-only";
-import { redis } from "./redis";
+import { vals } from "./db";
 import { getNews, getNewsDesk, listPosts, plannedPageMembers } from "./store";
 import { pageReady, pagesOf, placementOn, splitMember } from "../pages";
 import { getSettings } from "./settings";
@@ -10,7 +10,7 @@ import { addDays, fmtDate, parseYmd, utcToZoned, weekStart, ymd } from "../time"
 import type { Lang, Post, Settings } from "../types";
 
 // Push notifications through ntfy.sh on a private, hard-to-guess topic (NTFY_TOPIC).
-// Every notification takes a one-time Redis key before it's sent, so a late or doubled cron
+// Every notification takes a one-time key before it's sent, so a late or doubled cron
 // run can never send it twice.
 
 const ORIGIN = (process.env.APP_URL || "https://tradr-studio.vercel.app").replace(/\/$/, "");
@@ -32,13 +32,13 @@ export async function sendNtfy(title: string, message: string, path: string) {
 
 /** Sends once per key. If sending fails, the key is released so the next run retries. */
 async function once(key: string, ttlSec: number, send: () => Promise<void>) {
-  const got = await redis().set(`notif:${key}`, "1", { nx: true, ex: ttlSec });
+  const got = await vals.set(`notif:${key}`, "1", { nx: true, ex: ttlSec });
   if (!got) return false;
   try {
     await send();
     return true;
   } catch (e) {
-    await redis().del(`notif:${key}`);
+    await vals.del(`notif:${key}`);
     throw e;
   }
 }

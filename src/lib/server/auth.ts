@@ -2,7 +2,7 @@ import "server-only";
 import { cookies } from "next/headers";
 import { scrypt as _scrypt, randomBytes, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { redis } from "./redis";
+import { vals } from "./db";
 import { SESSION_COOKIE, SESSION_DAYS, signSession, verifySession } from "../session";
 
 const scrypt = promisify(_scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
@@ -23,41 +23,31 @@ async function checkPassword(pw: string, stored: string) {
 }
 
 export async function setPassword(pw: string) {
-  await redis().set(PW_KEY, await hashPassword(pw));
+  await vals.set(PW_KEY, await hashPassword(pw));
 }
 
 async function sessionVersion() {
-  return Number((await redis().get(VER_KEY)) || 0);
+  return Number((await vals.get(VER_KEY)) || 0);
 }
 
 /** Signs out every device. */
 export async function bumpSessionVersion() {
-  await redis().incr(VER_KEY);
+  await vals.add(VER_KEY);
 }
 
 /** Login attempts per IP and overall, to make guessing hopeless. */
 async function rateLimit(ip: string) {
-  const r = redis();
-  const p = r.pipeline();
-  const ipKey = `auth:fail:${ip}`;
-  p.get(ipKey);
-  p.get("auth:fail:all");
-  const [perIp, all] = (await p.exec()) as [string | null, string | null];
+  const [perIp, all] = await Promise.all([vals.get(`auth:fail:${ip}`), vals.get("auth:fail:all")]);
   return Number(perIp || 0) >= 8 || Number(all || 0) >= 40;
 }
 async function recordFailure(ip: string) {
-  const p = redis().pipeline();
-  p.incr(`auth:fail:${ip}`);
-  p.expire(`auth:fail:${ip}`, 15 * 60);
-  p.incr("auth:fail:all");
-  p.expire("auth:fail:all", 60 * 60);
-  await p.exec();
+  await Promise.all([vals.add(`auth:fail:${ip}`, 15 * 60), vals.add("auth:fail:all", 60 * 60)]);
 }
 
 export async function login(email: string, password: string, ip: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const allowed = (process.env.ALLOWED_EMAIL || "").trim().toLowerCase();
   if (await rateLimit(ip)) return { ok: false, error: "Too many attempts. Try again in 15 minutes." };
-  const stored = (await redis().get(PW_KEY)) as string | null;
+  const stored = await vals.get(PW_KEY);
   const emailOk = !!allowed && email.trim().toLowerCase() === allowed;
   const pwOk = !!stored && (await checkPassword(password, stored));
   if (!emailOk || !pwOk) {
@@ -89,6 +79,6 @@ export async function requireSession() {
 }
 
 export async function verifyPassword(pw: string) {
-  const stored = (await redis().get(PW_KEY)) as string | null;
+  const stored = await vals.get(PW_KEY);
   return !!stored && checkPassword(pw, stored);
 }

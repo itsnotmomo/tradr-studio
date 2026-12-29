@@ -7,8 +7,8 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { put } from "@vercel/blob";
-import { getKv, listItems, listNews, mutateKv } from "@/lib/server/store";
-import { redis } from "@/lib/server/redis";
+import { changeMark, getKv, listItems, listNews, mutateKv } from "@/lib/server/store";
+import { closeDb } from "@/lib/server/db";
 import { PREVIEWS_KV, type Previews } from "@/lib/previews";
 
 const DRY = process.argv.includes("--dry");
@@ -20,9 +20,8 @@ const log = (s: string) => console.log(`${new Date().toLocaleString("sv-SE")} ${
 const mb = (n: number) => `${(n / 1e6).toFixed(1)} MB`;
 
 async function main() {
-  // A cheap look first (the revision lists only): nothing changed and nothing left over = stop here.
-  const revs = await Promise.all([redis().hgetall("news:rev"), redis().hgetall("items:rev")]);
-  const sig = createHash("sha256").update(JSON.stringify(revs)).digest("hex");
+  // A cheap look first (the version numbers only): nothing changed and nothing left over = stop here.
+  const sig = await changeMark(["news", "items"]);
   const last = await readFile(STATE, "utf8").then((x) => JSON.parse(x) as { sig: string }, () => null);
   if (last?.sig === sig && !DRY) return;
 
@@ -60,4 +59,4 @@ async function main() {
   }
   if (!failed && todo.length <= LIMIT) await writeFile(STATE, JSON.stringify({ sig, at: Date.now() }));
 }
-main().catch((e) => { log(`stopped: ${(e as Error).message}`); process.exitCode = 1; });
+main().catch((e) => { log(`stopped: ${(e as Error).message}`); process.exitCode = 1; }).finally(closeDb);

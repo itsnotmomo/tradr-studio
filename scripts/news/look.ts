@@ -13,7 +13,7 @@
 //
 // Read-only by construction:
 //   - only the store's read functions are imported (listNews, listSuggestions, getNewsDesk);
-//   - the Redis client is given the READ-ONLY token (KV_REST_API_READ_ONLY_TOKEN), so even a write by mistake is refused;
+//   - MEDIA_READ_ONLY=1 makes the storage code refuse every write in this process;
 //   - the Blob write token is removed from this process.
 // Prints no secrets. An id can be shortened to its first 8 characters.
 import { existsSync } from "node:fs";
@@ -38,12 +38,9 @@ if (!existsSync(ENV_FILE)) {
   fail(`Can't find .env.local in ${process.cwd()}.\nRun this from ~/Desktop/tradrig (the Tradr Media folder), where .env.local holds the studio's keys.`);
 }
 process.loadEnvFile(ENV_FILE);
-const ro = process.env.KV_REST_API_READ_ONLY_TOKEN;
-if (!process.env.KV_REST_API_URL || !ro) fail(".env.local has no KV_REST_API_URL / KV_REST_API_READ_ONLY_TOKEN, so the studio can't be read. Ask Lorenzo.");
-process.env.KV_REST_API_TOKEN = ro; // the store's client now holds a token that can only read
+if (!process.env.MEDIA_DATABASE_URL) fail(".env.local has no MEDIA_DATABASE_URL, so the studio can't be read. Ask Maya.");
+process.env.MEDIA_READ_ONLY = "1"; // the storage code now refuses every write
 delete process.env.BLOB_READ_WRITE_TOKEN;
-delete process.env.KV_URL;
-delete process.env.REDIS_URL;
 
 // ---------- Args ----------
 
@@ -92,7 +89,7 @@ async function main() {
     if (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|network/i.test(m + String((e as { cause?: unknown })?.cause ?? ""))) {
       fail("Can't reach the studio's database (no internet connection?). Try again when the Mac is online.");
     }
-    if (/unauthori[sz]ed|WRONGPASS|NOPERM|401|403/i.test(m)) fail("The studio's database refused the read key in .env.local. Ask Lorenzo.");
+    if (/password authentication|permission denied|unauthori[sz]ed/i.test(m)) fail("The studio's database refused the login in .env.local. Ask Maya.");
     fail(`Couldn't read the studio: ${m}`);
   }
   const now = Date.now();

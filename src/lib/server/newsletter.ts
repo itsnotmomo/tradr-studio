@@ -18,7 +18,7 @@ import "server-only";
 // real audience is the segment ALL_SEGMENT, a copy of All contacts that this file keeps full: every contact is added
 // to it before an Approve and again 30 minutes before each send. Test emails (name "TEST …") only ever go to the
 // test audience, and a preview deployment can only approve test emails.
-import { redis } from "./redis";
+import { vals } from "./db";
 import { getItem, listItems, mutateItem, UserError } from "./store";
 import { sendNtfy } from "./notify";
 import { NEWSLETTER, isNewsletter, missedTitle, type NewsletterType } from "../newsletter";
@@ -200,7 +200,7 @@ export async function newsletterJob(now = Date.now()): Promise<string[]> {
   }
   // 30 minutes before a real send: top up the audience with contacts added since the Approve.
   const soon = items.find((it) => it.state === "scheduled" && !it.test && it.sendAt! - now <= 35 * 60e3 && it.sendAt! - now > 5 * 60e3);
-  if (soon && (await redis().set(`job:nl-sync:${soon.id}`, "1", { nx: true, ex: 3600 }))) {
+  if (soon && (await vals.set(`job:nl-sync:${soon.id}`, "1", { nx: true, ex: 3600 }))) {
     const s = await syncAllContacts(200).catch((e) => ({ error: (e as Error).message }));
     out.push(`audience sync ${JSON.stringify(s)}`);
   }
