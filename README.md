@@ -62,6 +62,7 @@ planned ideas with slide text per language and their reference posts; the Notes 
   `db/schema.sql`. Documents are JSON, one row each; every write is a compare-and-set (`src/lib/server/store.ts`), and two
   small lists (`due`, `inflight`) drive the scheduler. A full read asks only for what changed since the last one.
   Tests: `src/lib/server/db.test.ts`, against a throwaway local Postgres.
+- **Daily copy on the Mac**: `scripts/media/backup.ts` (launchd, 07:30), with `restore <file>`; it never overwrites.
 - **Vercel Blob** (public store) for images. Meta must be able to fetch slide URLs at publish time.
 - **Scheduler**: `GET /api/cron/tick` with `Authorization: Bearer $CRON_SECRET`, called every minute by cron-job.org and
   daily by Vercel Cron (`vercel.json`) as a backstop. It publishes due posts, recovers interrupted attempts, refreshes numbers,

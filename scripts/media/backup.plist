@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Tradr Media's daily copy on the Mac (scripts/media/backup.ts). Install: cp to ~/Library/LaunchAgents/me.tradr.media-backup.plist,
+     then launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/me.tradr.media-backup.plist -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>me.tradr.media-backup</string>
+  <key>WorkingDirectory</key><string>/Users/mohamedharchi/TradrLive/media</string>
+  <key>ProgramArguments</key><array>
+    <string>/Users/mohamedharchi/.nvm/versions/node/v20.19.5/bin/node</string><string>/Users/mohamedharchi/TradrLive/media/node_modules/tsx/dist/cli.mjs</string>
+    <string>--env-file=.env.local</string><string>--conditions=react-server</string><string>scripts/media/backup.ts</string>
+  </array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/Users/mohamedharchi/.nvm/versions/node/v20.19.5/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StandardOutPath</key><string>/Users/mohamedharchi/Library/Logs/tradr-media-backup.log</string>
+  <key>StandardErrorPath</key><string>/Users/mohamedharchi/Library/Logs/tradr-media-backup.log</string>
+</dict></plist>
